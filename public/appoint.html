@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="th" data-font-scale="100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HiSlot — นัดหมายผู้ป่วยแบบ Slot Time</title>
+  <link rel="stylesheet" href="/vendor/tabulator/tabulator_modern.min.css">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/css/print-a5.css">
+</head>
+<body class="cockpit-page">
+  <header class="topbar cockpit-topbar">
+    <div class="topbar-left" style="gap:0.6rem; min-width:0;">
+      <div class="brand-mark" style="width:34px; height:34px; font-size:0.88rem; flex-shrink:0;">HS</div>
+      <div class="cockpit-brand-text">
+        <h2 class="page-title">ระบบจัดการนัดผู้ป่วยแบบ Slot Time</h2>
+        <div id="leg-hosp-name" class="cockpit-hosp-sub">ระบบจัดการนัด Slot Time</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <button type="button" id="btn-open-exec-report" class="btn btn-sm btn-primary" style="display:inline-flex; align-items:center; gap:0.35rem;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="20" x2="18" y2="10"></line>
+          <line x1="12" y1="20" x2="12" y2="4"></line>
+          <line x1="6" y1="20" x2="6" y2="14"></line>
+        </svg>
+        <span>รายงานนัดทั้งหมด</span>
+      </button>
+      <span class="text-sm text-muted">ขนาดตัวอักษร:</span>
+      <div class="font-scale-group">
+        <button type="button" class="font-scale-btn" data-scale="100">100%</button>
+        <button type="button" class="font-scale-btn" data-scale="125">125%</button>
+        <button type="button" class="font-scale-btn" data-scale="150">150%</button>
+        <button type="button" class="font-scale-btn" data-scale="200">200%</button>
+      </div>
+      <a href="/login" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline">ตั้งค่าระบบ</a>
+    </div>
+  </header>
+
+  <main class="content-body cockpit-body" id="legacy-booking-container">
+    <div class="text-muted">กำลังโหลดข้อมูลผู้ป่วยและตาราง Slot...</div>
+  </main>
+
+  <div id="a5-print-host"></div>
+
+  <script src="/vendor/tabulator/tabulator.min.js"></script>
+  <script type="module">
+    import { api, initFontScale, applyFontScale } from '/js/api.js';
+    import { mountBookingWidget } from '/js/components/booking-widget.js';
+    import { openExecutiveReportModal } from '/js/components/executive-report-modal.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const vn = params.get('vn') || '';
+    const hn = params.get('hn') || '';
+    const cln = params.get('cln') || '';
+    const dct = params.get('dct') || '';
+
+    initFontScale();
+    document.querySelectorAll('.font-scale-btn').forEach(btn => {
+      btn.onclick = () => applyFontScale(btn.dataset.scale);
+    });
+    const execReportBtn = document.getElementById('btn-open-exec-report');
+    if (execReportBtn) {
+      execReportBtn.onclick = () => openExecutiveReportModal({
+        cln: cln || 'ALL',
+        isAdmin: false, // Legacy GET page: Mock toggle reserved strictly for Admin login
+      });
+    }
+
+    let defaultDctFormat = '4';
+    try {
+      const info = await api('/api/auth/public-info');
+      defaultDctFormat = info.defaultDctFormat || '4';
+      if (info.hospital?.hi_hsp_nm) {
+        document.getElementById('leg-hosp-name').textContent =
+          `โรงพยาบาล${info.hospital.hi_hsp_nm.replace(/^โรงพยาบาล/, '')}`;
+      }
+    } catch {}
+
+    // Optional: check if already logged in to inherit nurse dct code
+    let currentUser = null;
+    try {
+      const me = await api('/api/auth/me');
+      currentUser = me.user;
+    } catch {}
+
+    await mountBookingWidget(document.getElementById('legacy-booking-container'), {
+      legacyMode: true,
+      initialVn: vn,
+      initialHn: hn,
+      initialCln: cln,
+      initialDct: dct,
+      currentUser,
+      defaultDctFormat,
+    });
+  </script>
+</body>
+</html>

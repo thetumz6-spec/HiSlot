@@ -1,0 +1,26 @@
+# Dependencies & logs
+node_modules
+npm-debug.log*
+logs
+*.log
+
+# Environment secrets (never bake into image)
+.env
+.env.*
+!.env.example
+
+# Git & CI
+.git
+.gitignore
+.github
+
+# IDE & OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Docs & PM2 local files
+README.md
+ecosystem.config.cjs
+docker-compose.yml

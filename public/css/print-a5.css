@@ -1,0 +1,139 @@
+/* Standard A5 Portrait Appointment Slip (148mm x 210mm) */
+.a5-sheet {
+  width: 148mm;
+  min-height: 200mm;
+  margin: 0 auto;
+  background: #fff;
+  color: #000;
+  border: 1px solid #cbd5e1;
+  padding: 7mm 8mm;
+  font-family: 'Sarabun', 'Tahoma', sans-serif;
+  font-size: 13px;
+  line-height: 1.42;
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.14);
+}
+
+.a5-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 4mm;
+  margin-bottom: 4mm;
+  gap: 3mm;
+}
+.a5-hosp-name { font-size: 16px; font-weight: 800; color: #0f172a; }
+.a5-hosp-addr { font-size: 10.5px; color: #334155; }
+.a5-doc-badge {
+  border: 2px solid #0f172a;
+  padding: 2mm 3.5mm;
+  text-align: center;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.a5-doc-badge .title { font-size: 14px; font-weight: 800; }
+.a5-doc-badge .sub { font-size: 10px; color: #334155; }
+
+.a5-patient-box {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 2mm 4mm;
+  background: #f8fafc;
+  border: 1px solid #94a3b8;
+  border-radius: 5px;
+  padding: 3mm 4mm;
+  margin-bottom: 4mm;
+}
+.a5-kv { font-size: 12.5px; }
+.a5-kv strong { color: #0f172a; }
+.a5-hn-large { font-size: 17px; font-weight: 900; letter-spacing: 0.5px; }
+
+.a5-slot-hero {
+  border: 2px solid #0284c7;
+  background: #f0f9ff;
+  border-radius: 6px;
+  padding: 3.5mm 4.5mm;
+  margin-bottom: 4mm;
+}
+.a5-slot-date { font-size: 16px; font-weight: 800; color: #0369a1; }
+.a5-slot-time {
+  font-size: 19px;
+  font-weight: 900;
+  color: #0f172a;
+  margin-top: 1mm;
+}
+.a5-punctual {
+  display: inline-block;
+  margin-left: 6px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.a5-prep-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2.5mm;
+  margin-bottom: 3.5mm;
+}
+.a5-prep-box {
+  border: 1.5px solid #475569;
+  border-radius: 5px;
+  padding: 2.5mm 3.5mm;
+}
+.a5-prep-box.lab { border-color: #d97706; background: #fffbeb; }
+.a5-prep-box.xray { border-color: #4f46e5; background: #eef2ff; }
+.a5-prep-box.prcd { border-color: #7c3aed; background: #f5f3ff; }
+.a5-prep-title { font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; }
+.a5-prep-items { font-size: 11.5px; margin-top: 1.5mm; color: #1e293b; }
+
+.a5-note-box {
+  border: 1px dashed #64748b;
+  border-radius: 5px;
+  padding: 2.5mm 3.5mm;
+  margin-bottom: 4mm;
+  font-size: 12px;
+}
+
+.a5-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  border-top: 1px solid #cbd5e1;
+  padding-top: 3mm;
+  margin-top: 3mm;
+  font-size: 11px;
+}
+.a5-barcode { text-align: center; }
+
+#a5-print-host { display: none; }
+
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 5mm;
+  }
+  body > *:not(#a5-print-host) {
+    display: none !important;
+  }
+  #a5-print-host {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .a5-sheet {
+    width: 100%;
+    min-height: auto;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  .a5-slot-hero, .a5-prep-box, .a5-patient-box, .a5-punctual {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

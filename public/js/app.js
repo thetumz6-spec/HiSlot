@@ -1,0 +1,118 @@
+import { api, initFontScale, applyFontScale, showToast } from './api.js';
+import { renderDashboardView } from './views/dashboard.js';
+import { mountBookingWidget } from './components/booking-widget.js';
+import { renderSlotSetupView } from './views/slot-setup.js';
+import { renderSettingsView } from './views/settings.js';
+import { openExecutiveReportModal } from './components/executive-report-modal.js';
+
+let currentUser = null;
+let defaultDctFormat = '4';
+let currentView = 'dashboard';
+
+const VIEW_TITLES = {
+  dashboard: 'Dashboard รายการ Slot ผู้ป่วย (นัดต่อเนื่อง)',
+  booking: 'แบบฟอร์มจัดการนัดแบบ Slot Time',
+  'slot-setup': 'จัดการตาราง Slot รายคลินิก (hi.slot_setup)',
+  settings: 'ตั้งค่าระบบ / การแสดงผล / เชื่อมต่อ HIS',
+};
+
+function updateUserUi() {
+  if (!currentUser) return;
+  document.getElementById('sb-user-avatar').textContent = (currentUser.dct || 'U').toUpperCase().slice(0, 2);
+  document.getElementById('sb-user-name').textContent = currentUser.fullName || currentUser.dct;
+  document.getElementById('sb-user-role').innerHTML =
+    `dct: ${currentUser.dct}${currentUser.isAdmin ? ' • <span style="color:#38bdf8;font-weight:700;">ADMIN</span>' : ''}`;
+}
+
+async function navigate(viewName) {
+  currentView = viewName;
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+  document.getElementById('topbar-title').textContent = VIEW_TITLES[viewName] || viewName;
+
+  const container = document.getElementById('view-container');
+  container.innerHTML = '<div class="text-muted">กำลังโหลดข้อมูล...</div>';
+
+  const appCtx = {
+    navigate,
+    getUser: () => currentUser,
+    setUser: (u) => {
+      currentUser = u;
+      updateUserUi();
+    },
+  };
+
+  try {
+    if (viewName === 'dashboard') {
+      await renderDashboardView(container, appCtx);
+    } else if (viewName === 'booking') {
+      await mountBookingWidget(container, {
+        legacyMode: false,
+        currentUser,
+        defaultDctFormat,
+      });
+    } else if (viewName === 'slot-setup') {
+      await renderSlotSetupView(container, appCtx);
+    } else if (viewName === 'settings') {
+      await renderSettingsView(container, appCtx);
+    }
+  } catch (err) {
+    container.innerHTML = `<div class="alert alert-danger">เกิดข้อผิดพลาด: ${err.message}</div>`;
+  }
+}
+
+async function boot() {
+  initFontScale();
+
+  document.querySelectorAll('.font-scale-btn').forEach(btn => {
+    btn.onclick = () => {
+      applyFontScale(btn.dataset.scale);
+      showToast(`ปรับขนาดตัวอักษร ${btn.dataset.scale}%`, 'info', 1800);
+    };
+  });
+
+  const execReportBtn = document.getElementById('btn-open-exec-report');
+  if (execReportBtn) {
+    execReportBtn.onclick = () => openExecutiveReportModal({
+      cln: localStorage.getItem('hislot_dash_cln') || 'ALL',
+      isAdmin: Boolean(currentUser?.isAdmin),
+    });
+  }
+
+  // Check authentication
+  try {
+    const me = await api('/api/auth/me');
+    currentUser = me.user;
+    defaultDctFormat = me.defaultDctFormat || '4';
+    updateUserUi();
+  } catch {
+    window.location.href = '/login';
+    return;
+  }
+
+  // Load hospital info
+  api('/api/auth/public-info').then(info => {
+    if (info.hospital?.hi_hsp_nm) {
+      document.getElementById('sb-hosp-name').textContent =
+        `รพ.${info.hospital.hi_hsp_nm.replace(/^โรงพยาบาล/, '')}`;
+    }
+  }).catch(() => {});
+
+  // Navigation clicks
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.onclick = () => navigate(btn.dataset.view);
+  });
+
+  // Logout
+  document.getElementById('btn-logout').onclick = async () => {
+    await api('/api/auth/logout', { method: 'POST' });
+    window.location.href = '/login';
+  };
+
+  // Start at Dashboard (or hash route)
+  const hashView = window.location.hash.replace('#', '');
+  await navigate(VIEW_TITLES[hashView] ? hashView : 'dashboard');
+}
+
+boot();

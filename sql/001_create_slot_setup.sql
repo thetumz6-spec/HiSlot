@@ -1,0 +1,75 @@
+-- HiSlot Enterprise Appointment Slot Tables (Non-destructive to existing HI tables)
+-- Run automatically by src/db/migrations.js on startup
+
+CREATE TABLE IF NOT EXISTS hi.slot_clinic (
+  id              INT(11) NOT NULL AUTO_INCREMENT,
+  cln             VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'รหัสคลินิกจาก hi.cln (Case-Sensitive)',
+  oapp_cln_code   VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'รหัสที่บันทึกลง hi.oapp.cln (0-9 ใช้ 1 หลัก, อื่นๆ ใช้ 5 หลัก)',
+  clinic_name     VARCHAR(120) NOT NULL COMMENT 'ชื่อคลินิกแสดงผล',
+  sort_order      INT(11) NOT NULL DEFAULT 100,
+  is_active       TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=เปิดใช้ระบบ Slot, 0=ปิด',
+  updated_by      VARCHAR(10) DEFAULT NULL,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_slot_clinic_cln (cln),
+  KEY idx_slot_clinic_active (is_active, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS hi.slot_setup (
+  id                INT(11) NOT NULL AUTO_INCREMENT,
+  cln               VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'รหัสคลินิก (Case-Sensitive)',
+  slot_no           INT(11) NOT NULL DEFAULT 1 COMMENT 'ลำดับช่วงเวลา',
+  slot_label        VARCHAR(50) NOT NULL COMMENT 'ชื่อช่วงเวลา เช่น 09:00 - 10:00',
+  start_time        TIME NOT NULL COMMENT 'เวลาเริ่มตรวจ',
+  end_time          TIME NOT NULL COMMENT 'เวลาสิ้นสุด',
+  futime_int        INT(4) NOT NULL COMMENT 'เวลานัด integer (HHMM) สำหรับ oapp.futime',
+  max_quota         INT(11) NOT NULL DEFAULT 20 COMMENT 'จำนวนรับผู้ป่วยสูงสุดต่อ Slot',
+  is_break          TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1=ช่วงพัก (ไม่เปิดนัด)',
+  allow_lab         TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1=อนุญาตเจาะ LAB ใน Slot นี้',
+  lab_times         VARCHAR(100) NOT NULL DEFAULT '' COMMENT 'เวลาเจาะ LAB คั่นด้วย , เช่น 06:30,07:00,07:30',
+  allow_xray        TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=อนุญาต X-RAY',
+  xray_before_mins  INT(11) NOT NULL DEFAULT 60 COMMENT 'นัด X-RAY ก่อนตรวจกี่นาที (ค่าเริ่มต้น 60 นาที)',
+  note_template     VARCHAR(90) NOT NULL DEFAULT '' COMMENT 'ข้อความหมายเหตุตั้งต้น (oapp.dscrptn)',
+  print_instruction VARCHAR(255) NOT NULL DEFAULT '' COMMENT 'คำแนะนำเพิ่มเติมสำหรับใบนัด A5',
+  active_days       VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5' COMMENT 'วันทำการ (1=จ..5=ศ,6=ส,7=อา)',
+  is_active         TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=เปิดใช้งาน, 0=ปิด',
+  created_by        VARCHAR(10) DEFAULT NULL,
+  updated_by        VARCHAR(10) DEFAULT NULL,
+  created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_slot_setup_cln (cln, is_active, start_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS hi.slot_oapp_log (
+  id              BIGINT(20) NOT NULL AUTO_INCREMENT,
+  action          VARCHAR(20) NOT NULL COMMENT 'CREATE, UPDATE, DELETE',
+  oapp_id         INT(11) DEFAULT NULL COMMENT 'hi.oapp.id',
+  hn              INT(11) NOT NULL DEFAULT 0,
+  vn              INT(11) NOT NULL DEFAULT 0,
+  cln             VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT 'รหัสคลินิกเจ้าของ Slot',
+  oapp_cln        VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT 'ค่า oapp.cln จริง',
+  item_type       VARCHAR(20) NOT NULL DEFAULT 'CLINIC' COMMENT 'CLINIC, LAB, XRAY, PRCD, OTHER_CLINIC',
+  slot_id         INT(11) DEFAULT NULL COMMENT 'hi.slot_setup.id',
+  slot_label      VARCHAR(60) NOT NULL DEFAULT '' COMMENT 'ช่วงเวลา Slot',
+  fudate          DATE DEFAULT NULL COMMENT 'วันที่นัด',
+  futime          INT(11) NOT NULL DEFAULT 0 COMMENT 'เวลานัด (HHMM)',
+  dscrptn         VARCHAR(120) NOT NULL DEFAULT '' COMMENT 'หมายเหตุ / รายการ',
+  dct             VARCHAR(10) NOT NULL DEFAULT '' COMMENT 'รหัสผู้นัดใน oapp.dct',
+  dct_name        VARCHAR(120) NOT NULL DEFAULT '' COMMENT 'ชื่อผู้นัด',
+  actor_dct       VARCHAR(20) NOT NULL DEFAULT '' COMMENT 'ผู้ดำเนินการ (login dct / GET dct / admin)',
+  actor_name      VARCHAR(120) NOT NULL DEFAULT '' COMMENT 'ชื่อผู้ดำเนินการ',
+  source_mode     VARCHAR(20) NOT NULL DEFAULT 'WEB' COMMENT 'LEGACY_GET หรือ APP_LOGIN',
+  client_ip       VARCHAR(45) NOT NULL DEFAULT '',
+  note            VARCHAR(255) NOT NULL DEFAULT '',
+  old_data        TEXT DEFAULT NULL COMMENT 'JSON ข้อมูลเดิมก่อนแก้ไข/ลบ',
+  new_data        TEXT DEFAULT NULL COMMENT 'JSON ข้อมูลใหม่หลังเพิ่ม/แก้ไข',
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_slot_log_created (created_at),
+  KEY idx_slot_log_action (action, created_at),
+  KEY idx_slot_log_hn (hn, created_at),
+  KEY idx_slot_log_cln (cln, created_at),
+  KEY idx_slot_log_oapp (oapp_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

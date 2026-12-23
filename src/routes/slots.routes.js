@@ -1,0 +1,652 @@
+import { query, getPool } from '../db/pool.js';
+import { requireAuth } from '../plugins/auth.js';
+import {
+  getOappMatchCodesForClinic,
+  normalizeSqlTime,
+  timeStrToInt,
+  intToTimeStr,
+  subtractMinutesFromTime,
+  sanitizeTis620Text,
+  toYmd,
+  getTodayYmd,
+} from '../utils/hi-rules.js';
+
+function minutesToHhmm(totalMins) {
+  const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+  const mm = String(totalMins % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function hhmmToMinutes(hhmm) {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return 0;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function buildGeneratedSlots({
+  startTime = '09:00',
+  endTime = '14:00',
+  breakStart = '12:00',
+  breakEnd = '13:00',
+  intervalMins = 60,
+  maxQuota = 20,
+  activeDays = '1,2,3,4,5',
+}) {
+  const startM = hhmmToMinutes(startTime);
+  const endM = hhmmToMinutes(endTime);
+  const brkStartM = breakStart ? hhmmToMinutes(breakStart) : -1;
+  const brkEndM = breakEnd ? hhmmToMinutes(breakEnd) : -1;
+  const step = Math.max(15, Math.min(180, Number(intervalMins || 60)));
+  const quota = Math.max(1, Number(maxQuota || 20));
+
+  const generated = [];
+  let cursor = startM;
+  let slotNo = 1;
+  let breakAdded = false;
+
+  while (cursor < endM) {
+    // Check if inside break window
+    if (brkStartM >= 0 && brkEndM > brkStartM && cursor >= brkStartM && cursor < brkEndM) {
+      if (!breakAdded) {
+        const bStart = minutesToHhmm(brkStartM);
+        const bEnd = minutesToHhmm(brkEndM);
+        generated.push({
+          slot_no: slotNo++,
+          slot_label: `${bStart} - ${bEnd} (พักเที่ยง)`,
+          start_time: `${bStart}:00`,
+          end_time: `${bEnd}:00`,
+          futime_int: timeStrToInt(bStart),
+          max_quota: 0,
+          is_break: 1,
+          allow_lab: 0,
+          lab_times: '',
+          allow_xray: 0,
+          xray_before_mins: 0,
+          note_template: 'พักเที่ยง',
+          print_instruction: '',
+          active_days: activeDays,
+        });
+        breakAdded = true;
+      }
+      cursor = brkEndM;
+      continue;
+    }
+
+    let nextCursor = cursor + step;
+    if (brkStartM >= 0 && cursor < brkStartM && nextCursor > brkStartM) {
+      nextCursor = brkStartM;
+    }
+    if (nextCursor > endM) nextCursor = endM;
+
+    const sHhmm = minutesToHhmm(cursor);
+    const eHhmm = minutesToHhmm(nextCursor);
+    const sDot = sHhmm.replace(':', '.');
+
+    // Smart hospital LAB presets per user specification:
+    // 09:00 -> LAB 06:30, 07:00, 07:30 + XRAY 1 hr before
+    // 10:00 -> LAB 07:30, 08:00, 08:30 + XRAY 1 hr before
+    // 11:00+ -> XRAY 1 hr before (LAB optional off by default, configurable manually)
+    let allowLab = 0;
+    let labTimes = '';
+    if (sHhmm === '09:00') {
+      allowLab = 1;
+      labTimes = '06:30,07:00,07:30';
+    } else if (sHhmm === '10:00') {
+      allowLab = 1;
+      labTimes = '07:30,08:00,08:30';
+    } else if (cursor < 10 * 60) {
+      allowLab = 1;
+      labTimes = '06:30,07:00,07:30';
+    }
+
+    // Smart X-RAY lead time: default 60 mins before exam,
+    // but if 60 mins before falls inside lunch break (e.g. 13:00 - 14:00 -> 12:00 break), schedule at 11:00 (120 mins before)
+    let xrayBeforeMins = 60;
+    const defaultXrayM = cursor - 60;
+    if (sHhmm === '13:00' || (brkStartM >= 0 && brkEndM > brkStartM && defaultXrayM >= brkStartM && defaultXrayM < brkEndM)) {
+      const targetXrayM = brkStartM >= 0 ? Math.max(0, brkStartM - 60) : Math.max(0, cursor - 120);
+      xrayBeforeMins = cursor - targetXrayM;
+    }
+    const xrayTimeDot = minutesToHhmm(Math.max(0, cursor - xrayBeforeMins)).replace(':', '.');
+    const xrayInstr = xrayBeforeMins === 60
+      ? 'หากมีนัด X-RAY ให้มาก่อนตรวจ 1 ชม.'
+      : `หากมีนัด X-RAY ให้มาเวลา ${xrayTimeDot} น.`;
+
+    generated.push({
+      slot_no: slotNo++,
+      slot_label: `${sHhmm} - ${eHhmm}`,
+      start_time: `${sHhmm}:00`,
+      end_time: `${eHhmm}:00`,
+      futime_int: timeStrToInt(sHhmm),
+      max_quota: quota,
+      is_break: 0,
+      allow_lab: allowLab,
+      lab_times: labTimes,
+      allow_xray: 1,
+      xray_before_mins: xrayBeforeMins,
+      note_template: `นัดตรวจตามเวลา ${sDot} (กรุณามาตรงเวลานัดหมาย)`,
+      print_instruction: allowLab
+        ? `กรุณามาตรงเวลานัดหมาย หากมีนัดเจาะ LAB ให้มาตรงเวลาเจาะเลือด ${xrayInstr}`
+        : `กรุณามาตรงเวลานัดหมาย ${xrayInstr}`,
+      active_days: activeDays,
+    });
+
+    cursor = nextCursor;
+  }
+
+  return generated;
+}
+
+export default async function slotsRoutes(fastify) {
+  // Get slot setup list for a clinic (or all clinics)
+  fastify.get('/api/slots/setup', async (request) => {
+    const cln = String(request.query?.cln || '').trim();
+    if (cln) {
+      const rows = await query(
+        'SELECT * FROM slot_setup WHERE BINARY cln = ? ORDER BY start_time ASC, slot_no ASC',
+        [cln]
+      );
+      return { slots: rows };
+    }
+    const rows = await query('SELECT * FROM slot_setup ORDER BY cln ASC, start_time ASC, slot_no ASC');
+    return { slots: rows };
+  });
+
+  // Auto-generate slots for a clinic (or all enabled clinics)
+  fastify.post('/api/slots/auto-generate', { preHandler: [requireAuth] }, async (request, reply) => {
+    const {
+      cln,
+      startTime = '09:00',
+      endTime = '14:00',
+      breakStart = '12:00',
+      breakEnd = '13:00',
+      intervalMins = 60,
+      maxQuota = 20,
+      activeDays = '1,2,3,4,5',
+      applyToAllClinics = false,
+      previewOnly = false,
+    } = request.body || {};
+
+    if (!applyToAllClinics && !cln) {
+      return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
+    }
+
+    const generated = buildGeneratedSlots({
+      startTime,
+      endTime,
+      breakStart,
+      breakEnd,
+      intervalMins,
+      maxQuota,
+      activeDays,
+    });
+
+    if (previewOnly) {
+      return { ok: true, preview: generated };
+    }
+
+    const targetClinics = applyToAllClinics
+      ? (await query('SELECT cln FROM slot_clinic WHERE is_active = 1')).map(r => r.cln)
+      : [String(cln).trim()];
+
+    const pool = getPool();
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      for (const targetCln of targetClinics) {
+        await conn.query('DELETE FROM slot_setup WHERE BINARY cln = ?', [targetCln]);
+        for (const s of generated) {
+          await conn.query(
+            `INSERT INTO slot_setup
+              (cln, slot_no, slot_label, start_time, end_time, futime_int, max_quota, is_break,
+               allow_lab, lab_times, allow_xray, xray_before_mins, note_template, print_instruction,
+               active_days, is_active, created_by, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+            [
+              targetCln,
+              s.slot_no,
+              s.slot_label,
+              s.start_time,
+              s.end_time,
+              s.futime_int,
+              s.max_quota,
+              s.is_break,
+              s.allow_lab,
+              s.lab_times,
+              s.allow_xray,
+              s.xray_before_mins,
+              sanitizeTis620Text(s.note_template, 90),
+              s.print_instruction,
+              s.active_days,
+              request.user.dct,
+              request.user.dct,
+            ]
+          );
+        }
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    const saved = !applyToAllClinics
+      ? await query('SELECT * FROM slot_setup WHERE BINARY cln = ? ORDER BY start_time ASC', [cln])
+      : generated;
+
+    return { ok: true, count: generated.length, clinicsUpdated: targetClinics.length, slots: saved };
+  });
+
+  // Add manual slot
+  fastify.post('/api/slots/setup', { preHandler: [requireAuth] }, async (request, reply) => {
+    const b = request.body || {};
+    const cln = String(b.cln || '').trim();
+    if (!cln) return reply.code(400).send({ error: 'กรุณาระบุรหัสคลินิก' });
+
+    const startTime = normalizeSqlTime(b.start_time || '09:00');
+    const endTime = normalizeSqlTime(b.end_time || '10:00');
+    const sShort = startTime.slice(0, 5);
+    const eShort = endTime.slice(0, 5);
+    const isBreak = b.is_break ? 1 : 0;
+    const label = b.slot_label || (isBreak ? `${sShort} - ${eShort} (พัก)` : `${sShort} - ${eShort}`);
+    const futimeInt = b.futime_int ? Number(b.futime_int) : timeStrToInt(sShort);
+    const maxQuota = isBreak ? 0 : Math.max(0, Number(b.max_quota ?? 20));
+
+    const [{ maxNo }] = await query(
+      'SELECT COALESCE(MAX(slot_no), 0) AS maxNo FROM slot_setup WHERE BINARY cln = ?',
+      [cln]
+    );
+
+    const res = await query(
+      `INSERT INTO slot_setup
+        (cln, slot_no, slot_label, start_time, end_time, futime_int, max_quota, is_break,
+         allow_lab, lab_times, allow_xray, xray_before_mins, note_template, print_instruction,
+         active_days, is_active, created_by, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        cln,
+        Number(b.slot_no || maxNo + 1),
+        label,
+        startTime,
+        endTime,
+        futimeInt,
+        maxQuota,
+        isBreak,
+        b.allow_lab ? 1 : 0,
+        String(b.lab_times || '').trim(),
+        b.allow_xray !== undefined ? (b.allow_xray ? 1 : 0) : 1,
+        Number(b.xray_before_mins ?? 60),
+        sanitizeTis620Text(b.note_template || `นัดตรวจตามเวลา ${sShort.replace(':', '.')} (กรุณามาตรงเวลานัดหมาย)`, 90),
+        String(b.print_instruction || ''),
+        String(b.active_days || '1,2,3,4,5'),
+        b.is_active !== undefined ? (b.is_active ? 1 : 0) : 1,
+        request.user.dct,
+        request.user.dct,
+      ]
+    );
+
+    const rows = await query('SELECT * FROM slot_setup WHERE id = ?', [res.insertId]);
+    return { ok: true, slot: rows[0] };
+  });
+
+  // Update manual slot
+  fastify.put('/api/slots/setup/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const id = Number(request.params.id);
+    const b = request.body || {};
+    const existing = await query('SELECT * FROM slot_setup WHERE id = ?', [id]);
+    if (!existing.length) return reply.code(404).send({ error: 'ไม่พบรายการ Slot' });
+
+    const cur = existing[0];
+    const startTime = b.start_time ? normalizeSqlTime(b.start_time) : cur.start_time;
+    const endTime = b.end_time ? normalizeSqlTime(b.end_time) : cur.end_time;
+    const isBreak = b.is_break !== undefined ? (b.is_break ? 1 : 0) : cur.is_break;
+    const futimeInt = b.start_time ? timeStrToInt(startTime.slice(0, 5)) : Number(b.futime_int ?? cur.futime_int);
+
+    await query(
+      `UPDATE slot_setup SET
+        slot_no = ?, slot_label = ?, start_time = ?, end_time = ?, futime_int = ?,
+        max_quota = ?, is_break = ?, allow_lab = ?, lab_times = ?, allow_xray = ?,
+        xray_before_mins = ?, note_template = ?, print_instruction = ?,
+        active_days = ?, is_active = ?, updated_by = ?
+       WHERE id = ?`,
+      [
+        Number(b.slot_no ?? cur.slot_no),
+        String(b.slot_label ?? cur.slot_label),
+        startTime,
+        endTime,
+        futimeInt,
+        isBreak ? 0 : Math.max(0, Number(b.max_quota ?? cur.max_quota)),
+        isBreak,
+        b.allow_lab !== undefined ? (b.allow_lab ? 1 : 0) : cur.allow_lab,
+        String(b.lab_times !== undefined ? b.lab_times : cur.lab_times).trim(),
+        b.allow_xray !== undefined ? (b.allow_xray ? 1 : 0) : cur.allow_xray,
+        Number(b.xray_before_mins ?? cur.xray_before_mins),
+        sanitizeTis620Text(b.note_template !== undefined ? b.note_template : cur.note_template, 90),
+        String(b.print_instruction !== undefined ? b.print_instruction : cur.print_instruction),
+        String(b.active_days ?? cur.active_days),
+        b.is_active !== undefined ? (b.is_active ? 1 : 0) : cur.is_active,
+        request.user.dct,
+        id,
+      ]
+    );
+
+    const updated = await query('SELECT * FROM slot_setup WHERE id = ?', [id]);
+    return { ok: true, slot: updated[0] };
+  });
+
+  // Delete manual slot
+  fastify.delete('/api/slots/setup/:id', { preHandler: [requireAuth] }, async (request) => {
+    const id = Number(request.params.id);
+    await query('DELETE FROM slot_setup WHERE id = ?', [id]);
+    return { ok: true };
+  });
+
+  // Live slot availability for a clinic + date (used by Booking & Legacy GET)
+  fastify.get('/api/slots/availability', async (request, reply) => {
+    const cln = String(request.query?.cln || '').trim();
+    const date = toYmd(request.query?.date) || getTodayYmd();
+    if (!cln) return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
+
+    // Check holiday & weekend
+    const holRows = await query(
+      `SELECT TRIM(holiname) AS holiname FROM holiday WHERE date = ? LIMIT 1`,
+      [date]
+    );
+    const dt = new Date(`${date}T00:00:00`);
+    const jsDow = dt.getDay(); // 0=Sun..6=Sat
+    const isoDow = jsDow === 0 ? 7 : jsDow; // 1=Mon..7=Sun
+    const isWeekend = jsDow === 0 || jsDow === 6;
+    const isHoliday = holRows.length > 0;
+    const holidayName = holRows[0]?.holiname || '';
+
+    const clinicRows = await query(
+      'SELECT * FROM slot_clinic WHERE BINARY cln = ? LIMIT 1',
+      [cln]
+    );
+
+    const slots = await query(
+      'SELECT * FROM slot_setup WHERE BINARY cln = ? AND is_active = 1 ORDER BY start_time ASC, slot_no ASC',
+      [cln]
+    );
+
+    const matchCodes = getOappMatchCodesForClinic(cln);
+    const placeholders = matchCodes.map(() => '?').join(',');
+    // Count ONLY patients managed by the Slot system (oapp.slot_id IS NOT NULL AND slot_id > 0)
+    const [oappRows, labTimeRows] = await Promise.all([
+      query(
+        `SELECT id, hn, futime, slot_id, fuok
+         FROM oapp
+         WHERE fudate = ? AND BINARY cln IN (${placeholders})
+           AND slot_id IS NOT NULL AND slot_id > 0`,
+        [date, ...matchCodes]
+      ),
+      // Count distinct patients scheduled for LAB blood draw per draw time on this date (for auto load-balancing)
+      query(
+        `SELECT futime, COUNT(DISTINCT hn) AS patient_cnt
+         FROM oapp
+         WHERE fudate = ?
+           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) = '7'
+           AND futime > 0
+         GROUP BY futime`,
+        [date]
+      ),
+    ]);
+
+    // Map 'HH:MM' -> distinct LAB patient count
+    const labTimeCounts = {};
+    for (const r of labTimeRows) {
+      const hhmm = intToTimeStr(r.futime);
+      if (hhmm) labTimeCounts[hhmm] = (labTimeCounts[hhmm] || 0) + Number(r.patient_cnt || 0);
+    }
+
+    // Count booked per slot (strictly by slot_id)
+    const countBySlotId = new Map();
+    for (const row of oappRows) {
+      const sid = Number(row.slot_id);
+      if (sid > 0) {
+        countBySlotId.set(sid, (countBySlotId.get(sid) || 0) + 1);
+      }
+    }
+
+    const enrichedSlots = slots.map(s => {
+      const startShort = String(s.start_time || '').slice(0, 5);
+      const endShort = String(s.end_time || '').slice(0, 5);
+      const allowedDays = String(s.active_days || '1,2,3,4,5').split(',').map(Number);
+      const openToday = allowedDays.includes(isoDow);
+
+      const booked = s.is_break ? 0 : (countBySlotId.get(Number(s.id)) || 0);
+
+      const maxQuota = Number(s.max_quota || 0);
+      const remaining = s.is_break ? 0 : Math.max(0, maxQuota - booked);
+      let status = 'available';
+      if (s.is_break) status = 'break';
+      else if (!openToday) status = 'closed';
+      else if (maxQuota > 0 && booked >= maxQuota) status = 'full';
+      else if (maxQuota > 0 && booked / maxQuota >= 0.75) status = 'warning';
+
+      const labTimeOptions = s.allow_lab && s.lab_times
+        ? String(s.lab_times).split(',').map(t => t.trim()).filter(Boolean)
+        : [];
+      const labQuotaPerTime = labTimeOptions.length > 0 && maxQuota > 0
+        ? Math.max(1, Math.ceil(maxQuota / labTimeOptions.length))
+        : 0;
+      const labLoad = labTimeOptions.map(t => ({
+        time: t,
+        count: Number(labTimeCounts[t] || 0),
+        target: labQuotaPerTime,
+      }));
+      // Auto-balance: pick the LAB draw time with the fewest scheduled patients (tie-break: earliest time)
+      let recommendedLabTime = labTimeOptions[0] || '';
+      if (labLoad.length > 0) {
+        let best = labLoad[0];
+        for (const item of labLoad) {
+          if (item.count < best.count) best = item;
+        }
+        recommendedLabTime = best.time;
+      }
+
+      return {
+        ...s,
+        startShort,
+        endShort,
+        openToday,
+        booked,
+        remaining,
+        status,
+        labTimeOptions,
+        labLoad,
+        labQuotaPerTime,
+        recommendedLabTime,
+        xrayRecommendedTime: s.allow_xray
+          ? subtractMinutesFromTime(startShort, Number(s.xray_before_mins || 60))
+          : '',
+      };
+    });
+
+    return {
+      date,
+      cln,
+      clinic: clinicRows[0] || null,
+      isHoliday,
+      holidayName,
+      isWeekend,
+      isWorkday: !isHoliday && !isWeekend,
+      totalClinicAppointments: oappRows.length,
+      labTimeCounts,
+      unslottedCount: 0,
+      slots: enrichedSlots,
+    };
+  });
+
+  // 12-Month Calendar Overview (holidays + daily clinic booking counts + patient's existing dates)
+  fastify.get('/api/slots/calendar-12m', async (request, reply) => {
+    const cln = String(request.query?.cln || '').trim();
+    if (!cln) return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
+
+    const hn = request.query?.hn ? Number(request.query.hn) : 0;
+    const now = new Date();
+    const defaultStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const startMonth = /^\d{4}-\d{2}$/.test(String(request.query?.startMonth || ''))
+      ? String(request.query.startMonth)
+      : defaultStart;
+
+    const [sYear, sMon] = startMonth.split('-').map(Number);
+    const startDate = `${sYear}-${String(sMon).padStart(2, '0')}-01`;
+    const endDt = new Date(sYear, sMon - 1 + 12, 0); // last day of the 12th month
+    const endDate = toYmd(endDt);
+
+    const matchCodes = getOappMatchCodesForClinic(cln);
+    const placeholders = matchCodes.map(() => '?').join(',');
+
+    const [quotaRows, holRows, countRows, ptRows] = await Promise.all([
+      query(
+        `SELECT COALESCE(SUM(CASE WHEN is_break = 0 AND is_active = 1 THEN max_quota ELSE 0 END), 0) AS dailyQuota
+         FROM slot_setup WHERE BINARY cln = ?`,
+        [cln]
+      ),
+      query(
+        `SELECT DATE_FORMAT(date, '%Y-%m-%d') AS d, TRIM(holiname) AS holiname
+         FROM holiday WHERE date BETWEEN ? AND ?`,
+        [startDate, endDate]
+      ),
+      query(
+        `SELECT DATE_FORMAT(fudate, '%Y-%m-%d') AS d,
+                COUNT(*) AS total,
+                SUM(CASE WHEN fuok = 0 THEN 1 ELSE 0 END) AS pending,
+                COUNT(*) AS slotted
+         FROM oapp
+         WHERE fudate BETWEEN ? AND ?
+           AND BINARY cln IN (${placeholders})
+           AND slot_id IS NOT NULL AND slot_id > 0
+         GROUP BY fudate`,
+        [startDate, endDate, ...matchCodes]
+      ),
+      hn > 0
+        ? query(
+            `SELECT DATE_FORMAT(fudate, '%Y-%m-%d') AS d,
+                    COUNT(*) AS cnt,
+                    SUM(CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN 1 ELSE 0 END) AS slot_cnt,
+                    SUM(CASE WHEN (slot_id IS NULL OR slot_id = 0) THEN 1 ELSE 0 END) AS other_cnt
+             FROM oapp
+             WHERE hn = ? AND fudate BETWEEN ? AND ?
+             GROUP BY fudate`,
+            [hn, startDate, endDate]
+          )
+        : Promise.resolve([]),
+    ]);
+
+    const holidays = {};
+    for (const h of holRows) holidays[h.d] = h.holiname;
+
+    const counts = {};
+    for (const c of countRows) {
+      counts[c.d] = {
+        total: Number(c.total || 0),
+        pending: Number(c.pending || 0),
+        slotted: Number(c.slotted || 0),
+      };
+    }
+
+    const patientDates = {};
+    const patientDateDetails = {};
+    for (const p of ptRows) {
+      const cnt = Number(p.cnt || 0);
+      const slotCnt = Number(p.slot_cnt || 0);
+      const otherCnt = Number(p.other_cnt || 0);
+      patientDates[p.d] = cnt;
+      patientDateDetails[p.d] = { total: cnt, slotCnt, otherCnt };
+    }
+
+    return {
+      cln,
+      startMonth,
+      startDate,
+      endDate,
+      dailyQuota: Number(quotaRows[0]?.dailyQuota || 80),
+      holidays,
+      counts,
+      patientDates,
+      patientDateDetails,
+    };
+  });
+
+  // Patient overview list for a specific clinic + date (for right-side Selected Day Overview)
+  fastify.get('/api/slots/day-patients', async (request, reply) => {
+    const cln = String(request.query?.cln || '').trim();
+    const date = toYmd(request.query?.date) || getTodayYmd();
+    if (!cln) return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
+
+    const matchCodes = getOappMatchCodesForClinic(cln);
+    const placeholders = matchCodes.map(() => '?').join(',');
+
+    const [rows, slotRows] = await Promise.all([
+      query(
+        `SELECT o.id, o.vn, o.hn, o.dct, o.cln AS oapp_cln, o.dscrptn,
+                o.futime, o.fuok, o.slot_id,
+                p.pname, p.fname, p.lname
+         FROM oapp o
+         LEFT JOIN pt p ON p.hn = o.hn
+         WHERE o.fudate = ? AND BINARY o.cln IN (${placeholders})
+           AND o.slot_id IS NOT NULL AND o.slot_id > 0
+         ORDER BY o.futime ASC, o.id ASC
+         LIMIT 250`,
+        [date, ...matchCodes]
+      ),
+      query('SELECT id, slot_label, futime_int FROM slot_setup WHERE BINARY cln = ? AND is_active = 1', [cln]),
+    ]);
+
+    const slotById = new Map(slotRows.map(s => [Number(s.id), s]));
+
+    // Check attached LAB/XRAY/PRCD counts for these patients on this date
+    const hns = [...new Set(rows.map(r => r.hn).filter(Boolean))];
+    const subMap = new Map();
+    if (hns.length > 0) {
+      const subRows = await query(
+        `SELECT hn, LEFT(cln, 1) AS pfx, COUNT(*) AS cnt
+         FROM oapp
+         WHERE fudate = ? AND hn IN (${hns.map(() => '?').join(',')})
+           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')
+         GROUP BY hn, LEFT(cln, 1)`,
+        [date, ...hns]
+      );
+      for (const sr of subRows) {
+        if (!subMap.has(sr.hn)) subMap.set(sr.hn, { lab: 0, xray: 0, prcd: 0 });
+        const m = subMap.get(sr.hn);
+        if (sr.pfx === '7') m.lab = Number(sr.cnt);
+        if (sr.pfx === '8') m.xray = Number(sr.cnt);
+        if (sr.pfx === '2') m.prcd = Number(sr.cnt);
+      }
+    }
+
+    return {
+      date,
+      cln,
+      count: rows.length,
+      patients: rows.map(r => {
+        const sub = subMap.get(r.hn) || { lab: 0, xray: 0, prcd: 0 };
+        const ft = Number(r.futime || 0);
+        const ftText = ft > 0 ? `${String(ft).padStart(4, '0').slice(0, 2)}:${String(ft).padStart(4, '0').slice(2, 4)}` : '-';
+        const matchedSlot = r.slot_id ? slotById.get(Number(r.slot_id)) : null;
+        return {
+          id: r.id,
+          hn: r.hn,
+          patientName: `${r.pname || ''}${r.fname || ''} ${r.lname || ''}`.trim() || `HN ${r.hn}`,
+          dct: r.dct || '-',
+          fudate: date,
+          futime: ft,
+          futimeText: ftText,
+          slot_id: r.slot_id || null,
+          matchedSlotId: matchedSlot ? matchedSlot.id : null,
+          slotLabel: matchedSlot ? matchedSlot.slot_label : (ft > 0 ? ftText : 'ไม่ระบุเวลา'),
+          fuok: Number(r.fuok || 0),
+          dscrptn: r.dscrptn || '',
+          labCount: sub.lab,
+          xrayCount: sub.xray,
+          prcdCount: sub.prcd,
+        };
+      }),
+    };
+  });
+}

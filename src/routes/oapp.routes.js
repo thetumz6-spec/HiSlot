@@ -1,0 +1,1354 @@
+import { query, getPool } from '../db/pool.js';
+import { optionalAuth, requireAuth } from '../plugins/auth.js';
+import { config } from '../config/env.js';
+import { generateAppointmentPdfBuffer } from '../services/pdf-appointment.js';
+import { sendAppointmentMorpromNotify } from '../services/morprom-notify.js';
+import { resolveDctNameMap } from '../utils/dct-resolver.js';
+import { writeOappLog, extractClientIp, detectItemTypeFromOappCln } from '../utils/oapp-logger.js';
+import {
+  encodeClinicForOapp,
+  getOappMatchCodesForClinic,
+  encodeLabForOapp,
+  encodeXrayForOapp,
+  encodePrcdForOapp,
+  timeStrToInt,
+  intToTimeStr,
+  subtractMinutesFromTime,
+  sanitizeTis620Text,
+  resolveOappDct,
+  toYmd,
+  getTodayYmd,
+  formatThaiDateBe,
+  getNowTimeInt,
+} from '../utils/hi-rules.js';
+
+function calcAgeText(brthdate) {
+  if (!brthdate || String(brthdate).startsWith('0000')) return '-';
+  const b = new Date(`${toYmd(brthdate)}T00:00:00`);
+  if (Number.isNaN(b.getTime())) return '-';
+  const now = new Date();
+  let years = now.getFullYear() - b.getFullYear();
+  let months = now.getMonth() - b.getMonth();
+  if (now.getDate() < b.getDate()) months--;
+  if (months < 0) {
+    years--;
+    months += 12;
+  }
+  return `${years} ปี ${months} เดือน`;
+}
+
+async function resolveDctFullInfo(oappDctCode) {
+  const code = String(oappDctCode || '').trim();
+  if (!code) return { doctorName: '-', recorderName: '-' };
+
+  if (code.length === 5) {
+    const rows = await query('SELECT dct, lcno, fname, lname FROM dct WHERE BINARY lcno = ? LIMIT 1', [code]);
+    if (rows[0]) {
+      return {
+        doctorName: `${rows[0].fname || ''} ${rows[0].lname || ''}`.trim(),
+        recorderName: '-',
+      };
+    }
+  } else if (code.length === 4) {
+    const nCode = code.slice(0, 2);
+    const dCode = code.slice(2, 4);
+    const rows = await query('SELECT dct, fname, lname FROM dct WHERE BINARY dct IN (?, ?)', [nCode, dCode]);
+    const nRow = rows.find(r => r.dct === nCode);
+    const dRow = rows.find(r => r.dct === dCode);
+    return {
+      doctorName: dRow ? `${dRow.fname || ''} ${dRow.lname || ''}`.trim() : dCode,
+      recorderName: nRow ? `${nRow.fname || ''} ${nRow.lname || ''}`.trim() : nCode,
+    };
+  } else if (code.length === 2) {
+    const rows = await query('SELECT dct, fname, lname FROM dct WHERE BINARY dct = ? LIMIT 1', [code]);
+    if (rows[0]) {
+      return {
+        doctorName: `${rows[0].fname || ''} ${rows[0].lname || ''}`.trim(),
+        recorderName: `${rows[0].fname || ''} ${rows[0].lname || ''}`.trim(),
+      };
+    }
+  }
+  return { doctorName: code, recorderName: '-' };
+}
+
+export default async function oappRoutes(fastify) {
+  // Patient & Visit context (supports both authenticated UI & Legacy GET ?vn=&hn=&cln= without login)
+  fastify.get('/api/oapp/patient-context', async (request, reply) => {
+    const hnRaw = String(request.query?.hn || '').trim();
+    const vnRaw = String(request.query?.vn || '').trim();
+    const clnRaw = String(request.query?.cln || '').trim();
+
+    if (!hnRaw && !vnRaw) {
+      return reply.code(400).send({ error: 'กรุณาระบุ HN หรือ VN' });
+    }
+
+    let visit = null;
+    let hn = hnRaw ? Number(hnRaw) : 0;
+
+    if (vnRaw && Number(vnRaw) > 0) {
+      const ovRows = await query(
+        `SELECT vn, hn, DATE_FORMAT(vstdttm,'%Y-%m-%d %H:%i:%s') AS vstdttm,
+                DATE_FORMAT(vstdttm,'%Y-%m-%d') AS vstdate,
+                DATE_FORMAT(vstdttm,'%H%i') AS vsttime_str,
+                cln, dct, an, pttype
+         FROM ovst WHERE vn = ? LIMIT 1`,
+        [Number(vnRaw)]
+      );
+      if (ovRows[0]) {
+        visit = ovRows[0];
+        if (!hn) hn = Number(visit.hn);
+      }
+    }
+
+    if (!hn) {
+      return reply.code(404).send({ error: 'ไม่พบข้อมูลผู้ป่วยจาก VN/HN ที่ระบุ' });
+    }
+
+    const ptRows = await query(
+      `SELECT p.hn, p.pname, p.fname, p.lname, p.pop_id,
+              DATE_FORMAT(p.brthdate,'%Y-%m-%d') AS brthdate,
+              p.male, p.hometel, p.pttype, pt2.namepttype
+       FROM pt p
+       LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
+       WHERE p.hn = ? LIMIT 1`,
+      [hn]
+    );
+
+    if (!ptRows.length) {
+      return reply.code(404).send({ error: `ไม่พบข้อมูลผู้ป่วย HN: ${hn}` });
+    }
+
+    // If no VN supplied, grab latest visit of this HN
+    if (!visit) {
+      const latestOv = await query(
+        `SELECT vn, hn, DATE_FORMAT(vstdttm,'%Y-%m-%d %H:%i:%s') AS vstdttm,
+                DATE_FORMAT(vstdttm,'%Y-%m-%d') AS vstdate,
+                DATE_FORMAT(vstdttm,'%H%i') AS vsttime_str,
+                cln, dct, an, pttype
+         FROM ovst WHERE hn = ? ORDER BY vn DESC LIMIT 1`,
+        [hn]
+      );
+      visit = latestOv[0] || null;
+    }
+
+    // Resolve canonical slot clinic from query cln or visit cln
+    const slotClinics = await query('SELECT * FROM slot_clinic WHERE is_active = 1 ORDER BY sort_order ASC');
+    const incomingCln = clnRaw || visit?.cln || '';
+    let resolvedClinic = null;
+    if (incomingCln) {
+      resolvedClinic =
+        slotClinics.find(c => c.cln === incomingCln) ||
+        slotClinics.find(c => c.oapp_cln_code === incomingCln) ||
+        slotClinics.find(c => c.oapp_cln_code === encodeClinicForOapp(incomingCln)) ||
+        null;
+    }
+
+    // All appointments for this patient with clinic name resolved from hi.cln + slot owner clinic
+    const allApptRows = await query(
+      `SELECT o.id, o.vn, o.hn, o.cln, o.dct, o.dscrptn,
+              DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.futime, o.fuok, o.slot_id,
+              ss.cln AS slot_cln,
+              COALESCE(
+                NULLIF(TRIM(c_exact.dspname), ''),
+                NULLIF(TRIM(c_exact.namecln), ''),
+                NULLIF(TRIM(c_short.dspname), ''),
+                NULLIF(TRIM(c_short.namecln), ''),
+                NULLIF(TRIM(c_pfx.dspname), ''),
+                NULLIF(TRIM(c_pfx.namecln), ''),
+                o.cln
+              ) AS clinic_name
+       FROM oapp o
+       LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+       LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
+       LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
+       LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
+                            AND BINARY c_pfx.cln = CONCAT(LEFT(o.cln, 1), '0100')
+       WHERE o.hn = ?
+         AND o.fudate >= CURDATE()
+       ORDER BY o.fudate ASC, o.futime ASC, o.id ASC
+       LIMIT 100`,
+      [hn]
+    );
+
+    const todayYmd = getTodayYmd();
+    const upcomingCount = allApptRows.filter(r => r.fudate >= todayYmd).length;
+    const dctMap = await resolveDctNameMap(allApptRows.map(r => r.dct));
+
+    const p = ptRows[0];
+    return {
+      patient: {
+        hn: p.hn,
+        fullName: `${p.pname || ''}${p.fname || ''} ${p.lname || ''}`.trim(),
+        pop_id: p.pop_id || '',
+        brthdate: p.brthdate,
+        ageText: calcAgeText(p.brthdate),
+        sex: p.male === '1' ? 'ชาย' : p.male === '2' ? 'หญิง' : '-',
+        hometel: p.hometel || '',
+        pttype: p.pttype || '',
+        pttypeName: p.namepttype || p.pttype || '-',
+      },
+      visit: visit
+        ? {
+            vn: visit.vn,
+            an: visit.an || 0,
+            vstdttm: visit.vstdttm,
+            vstdate: visit.vstdate,
+            vsttime: Number(visit.vsttime_str || 0),
+            cln: visit.cln || '',
+            dct: visit.dct || '',
+          }
+        : null,
+      incomingCln,
+      resolvedClinic,
+      upcomingCount,
+      upcomingAppointments: allApptRows.map(r => {
+        const dctCode = String(r.dct || '').trim();
+        const resolvedDct = dctMap.get(dctCode);
+        return {
+          ...r,
+          clinicName: String(r.clinic_name || r.cln || '').trim(),
+          slotCln: String(r.slot_cln || '').trim(),
+          dctName: resolvedDct ? resolvedDct.short : (dctCode || '-'),
+          dctFullTitle: resolvedDct ? resolvedDct.full : (dctCode || '-'),
+          futimeText: intToTimeStr(r.futime),
+        };
+      }),
+    };
+  });
+
+  // Create appointment(s) in hi.oapp (Clinic + optional LAB 7xxx + XRAY 8xxx + PRCD 2xxx)
+  fastify.post('/api/oapp/book', async (request, reply) => {
+    await optionalAuth(request);
+    const b = request.body || {};
+
+    const hn = Number(b.hn || 0);
+    const cln = String(b.cln || '').trim();
+    const fudate = toYmd(b.fudate);
+    const slotId = b.slot_id ? Number(b.slot_id) : null;
+
+    if (!hn || !cln || !fudate) {
+      return reply.code(400).send({ error: 'กรุณาระบุ HN, คลินิก และวันที่นัดให้ครบถ้วน' });
+    }
+
+    // Strictly block booking on holidays & weekends (no override allowed)
+    const holRows = await query('SELECT TRIM(holiname) AS holiname FROM holiday WHERE date = ? LIMIT 1', [fudate]);
+    const dt = new Date(`${fudate}T00:00:00`);
+    const isWeekend = dt.getDay() === 0 || dt.getDay() === 6;
+    if (holRows.length > 0 || isWeekend) {
+      const reason = holRows[0]?.holiname || (dt.getDay() === 0 ? 'วันอาทิตย์' : 'วันเสาร์');
+      return reply.code(409).send({
+        error: `วันที่ ${formatThaiDateBe(fudate)} เป็นวันหยุด (${reason}) ไม่สามารถนัดได้`,
+        code: 'HOLIDAY_CONFLICT',
+        reason,
+      });
+    }
+
+    // Fetch slot setup if slotId provided
+    let slotRow = null;
+    if (slotId) {
+      const sRows = await query('SELECT * FROM slot_setup WHERE id = ? LIMIT 1', [slotId]);
+      slotRow = sRows[0] || null;
+      if (slotRow && slotRow.is_break) {
+        return reply.code(400).send({ error: 'ไม่สามารถนัดในช่วงเวลาพักเที่ยงได้' });
+      }
+    }
+
+    // Encode oapp.cln according to HI Legacy rules:
+    // 0-9 prefix -> 1 digit; otherwise -> 5 chars
+    const encodedClinicCln = encodeClinicForOapp(cln);
+
+    // Determine visit metadata
+    const vn = Number(b.vn || 0);
+    const an = Number(b.an || 0);
+    const vstdate = toYmd(b.vstdate) || getTodayYmd();
+    const vsttime = b.vsttime !== undefined && b.vsttime !== '' ? Number(b.vsttime) : getNowTimeInt();
+    const vstHhmm = intToTimeStr(vsttime) || '08:00';
+    const vstdttm = b.vstdttm || `${vstdate} ${vstHhmm}:00`;
+
+    // Determine futime
+    const slotStartShort = slotRow ? String(slotRow.start_time).slice(0, 5) : (b.futimeStr || '09:00');
+    const futimeInt = b.futime !== undefined && b.futime !== ''
+      ? Number(b.futime)
+      : (slotRow ? Number(slotRow.futime_int) : timeStrToInt(slotStartShort));
+    const fuHhmm = intToTimeStr(futimeInt) || '09:00';
+    const appointDatetime = `${fudate} ${fuHhmm}:00`;
+
+    // Determine dct code (4-char nurse+doctor or 5-char lcno)
+    const nurseDct = request.user?.dct || String(b.nurseDct || '').trim();
+    const dctValue = resolveOappDct({
+      nurseDct,
+      doctorDct: b.doctorDct,
+      doctorLcno: b.doctorLcno,
+      format: b.dctFormat || config.defaultDctFormat || '4',
+      explicitDct: b.explicitDct,
+    });
+    const explicitTrim = String(b.explicitDct || '').trim();
+    const fallbackAppointBy = explicitTrim.length === 4 ? explicitTrim.slice(0, 2) : (explicitTrim || 'WEB');
+    const appointBy = (request.user?.dct || b.appointBy || fallbackAppointBy).slice(0, 5);
+    const dscrptn = sanitizeTis620Text(b.dscrptn || slotRow?.note_template || '', 90);
+
+    const labItems = Array.isArray(b.labItems) ? b.labItems : [];
+    const labTimeInt = b.labTime ? timeStrToInt(b.labTime) : 700;
+    const labDatetime = `${fudate} ${intToTimeStr(labTimeInt) || '07:00'}:00`;
+
+    const xrayItems = Array.isArray(b.xrayItems) ? b.xrayItems : [];
+    const xrayDefaultStr = subtractMinutesFromTime(slotStartShort, Number(slotRow?.xray_before_mins || 60)) || '08:00';
+    const xrayTimeInt = b.xrayTime ? timeStrToInt(b.xrayTime) : timeStrToInt(xrayDefaultStr);
+    const xrayDatetime = `${fudate} ${intToTimeStr(xrayTimeInt) || '08:00'}:00`;
+
+    const prcdItems = Array.isArray(b.prcdItems) ? b.prcdItems : [];
+    const prcdTimeInt = b.prcdTime ? timeStrToInt(b.prcdTime) : futimeInt;
+    const prcdDatetime = `${fudate} ${intToTimeStr(prcdTimeInt) || fuHhmm}:00`;
+
+    // Other clinic appointments (legacy non-slot mode: slot_id = NULL)
+    const otherClinics = Array.isArray(b.otherClinics) ? b.otherClinics : [];
+    const skipMainClinic = Boolean(b.skipMainClinic);
+
+    // Enforce Admin booking policy: when other clinic booking is disabled, allow ONLY own-clinic Slot + LAB (7) + X-RAY (8)
+    if (!config.allowOtherClinicBooking && (otherClinics.length > 0 || prcdItems.length > 0)) {
+      return reply.code(403).send({
+        error: 'ผู้ดูแลระบบปิดการนัดคลินิกอื่น อนุญาตให้ลงนัดเฉพาะ Slot คลินิกตัวเอง และ LAB (7) / X-RAY (8) เท่านั้น',
+        code: 'OTHER_CLINIC_DISABLED',
+      });
+    }
+
+    // Strictly prevent duplicate appointment (both Slot and Normal/Legacy) in the SAME clinic on the same date
+    if (!skipMainClinic) {
+      const ownMatchCodes = getOappMatchCodesForClinic(cln);
+      const ownPh = ownMatchCodes.map(() => '?').join(',');
+      const dupSameClinic = await query(
+        `SELECT o.id, o.futime, o.slot_id, TRIM(o.dscrptn) AS dscrptn, ss.slot_label
+         FROM oapp o
+         LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+         WHERE o.hn = ? AND o.fudate = ?
+           AND BINARY o.cln IN (${ownPh})
+         ORDER BY (o.slot_id IS NOT NULL AND o.slot_id > 0) DESC, o.id ASC
+         LIMIT 1`,
+        [hn, fudate, ...ownMatchCodes]
+      );
+      if (dupSameClinic.length > 0) {
+        const dup = dupSameClinic[0];
+        const isSlotDup = Boolean(dup.slot_id && Number(dup.slot_id) > 0);
+        const timeText = intToTimeStr(dup.futime);
+        const existingText = isSlotDup
+          ? (dup.slot_label || (timeText ? `${timeText} น.` : 'ไม่ระบุเวลา'))
+          : [timeText ? `เวลา ${timeText} น.` : 'ไม่ระบุเวลา', dup.dscrptn || ''].filter(Boolean).join(' — ');
+        return reply.code(409).send({
+          error: isSlotDup
+            ? `ผู้ป่วย HN ${hn} มีนัด Slot ของคลินิกนี้ในวันที่ ${formatThaiDateBe(fudate)} (${existingText}) อยู่แล้ว ไม่สามารถลงนัดซ้ำได้`
+            : `ผู้ป่วย HN ${hn} มีนัดแบบปกติของคลินิกนี้ในวันที่ ${formatThaiDateBe(fudate)} (${existingText}) อยู่แล้ว ไม่สามารถลงนัดซ้ำได้`,
+          code: isSlotDup ? 'DUPLICATE_SAME_CLINIC_SLOT' : 'DUPLICATE_SAME_CLINIC_NORMAL',
+        });
+      }
+    }
+
+    // Prevent duplicate appointments for otherClinics on the same fudate (both Slot and Normal/Legacy)
+    for (const oc of otherClinics) {
+      const ocRaw = String(oc.cln || '').trim();
+      if (!ocRaw) continue;
+      const ocMatchCodes = getOappMatchCodesForClinic(ocRaw);
+      if (!ocMatchCodes.length) continue;
+      const ocPh = ocMatchCodes.map(() => '?').join(',');
+      const dupOc = await query(
+        `SELECT o.id, o.futime, o.slot_id, TRIM(o.dscrptn) AS dscrptn
+         FROM oapp o
+         WHERE o.hn = ? AND o.fudate = ?
+           AND BINARY o.cln IN (${ocPh})
+         LIMIT 1`,
+        [hn, fudate, ...ocMatchCodes]
+      );
+      if (dupOc.length > 0) {
+        const isSlotDup = Boolean(dupOc[0].slot_id && Number(dupOc[0].slot_id) > 0);
+        const timeText = intToTimeStr(dupOc[0].futime);
+        return reply.code(409).send({
+          error: `ผู้ป่วย HN ${hn} มีนัด${isSlotDup ? ' Slot' : 'แบบปกติ'} ของคลินิก ${ocRaw} ในวันที่ ${formatThaiDateBe(fudate)}${timeText ? ` (เวลา ${timeText} น.)` : ''} อยู่แล้ว ไม่สามารถลงนัดซ้ำได้`,
+          code: isSlotDup ? 'DUPLICATE_OTHER_CLINIC_SLOT' : 'DUPLICATE_OTHER_CLINIC_NORMAL',
+        });
+      }
+    }
+
+    // Prevent cancelled or duplicate LAB / X-RAY items within this request or already booked on the same fudate
+    const seenLabClns = new Set();
+    const seenXrayClns = new Set();
+    const requestedOrderClns = [];
+    const orderLabelByCln = new Map();
+
+    for (const lab of labItems) {
+      const labName = String(lab.name || lab.labname || lab.dscrptn || '').trim();
+      if (labName.includes('ยกเลิก')) {
+        return reply.code(400).send({ error: `ไม่สามารถสั่งรายการ LAB ที่ยกเลิกแล้ว (${labName})` });
+      }
+      const labCln = encodeLabForOapp(lab.code || lab.labcode);
+      if (!labCln) continue;
+      if (seenLabClns.has(labCln)) {
+        return reply.code(400).send({ error: `ไม่สามารถสั่งรายการ LAB ซ้ำได้ (${labName || labCln})` });
+      }
+      seenLabClns.add(labCln);
+      requestedOrderClns.push(labCln);
+      orderLabelByCln.set(labCln, `LAB ${labName || labCln}`);
+    }
+
+    for (const xr of xrayItems) {
+      const xrName = String(xr.name || xr.xryname || xr.dscrptn || '').trim();
+      if (xrName.includes('ยกเลิก')) {
+        return reply.code(400).send({ error: `ไม่สามารถสั่งรายการ X-RAY ที่ยกเลิกแล้ว (${xrName})` });
+      }
+      const xrCln = encodeXrayForOapp(xr.code || xr.xrycode);
+      if (!xrCln) continue;
+      if (seenXrayClns.has(xrCln)) {
+        return reply.code(400).send({ error: `ไม่สามารถสั่งรายการ X-RAY ซ้ำได้ (${xrName || xrCln})` });
+      }
+      seenXrayClns.add(xrCln);
+      requestedOrderClns.push(xrCln);
+      orderLabelByCln.set(xrCln, `X-RAY ${xrName || xrCln}`);
+    }
+
+    if (requestedOrderClns.length > 0) {
+      const dupRows = await query(
+        `SELECT cln, TRIM(dscrptn) AS dscrptn
+         FROM oapp
+         WHERE hn = ? AND fudate = ? AND BINARY cln IN (${requestedOrderClns.map(() => '?').join(',')})`,
+        [hn, fudate, ...requestedOrderClns]
+      );
+      if (dupRows.length > 0) {
+        const dupNames = [...new Set(dupRows.map(r => orderLabelByCln.get(r.cln) || `${r.dscrptn || r.cln} (${r.cln})`))];
+        return reply.code(400).send({
+          error: `ผู้ป่วยมีนัดรายการนี้ในวันที่ ${formatThaiDateBe(fudate)} อยู่แล้ว ไม่สามารถสั่งซ้ำได้: ${dupNames.join(', ')}`,
+          code: 'DUPLICATE_ORDER',
+        });
+      }
+    }
+
+    const pool = getPool();
+    const conn = await pool.getConnection();
+    const insertedIds = [];
+    let mainId = null;
+
+    try {
+      await conn.beginTransaction();
+
+      // 1. Insert main clinic appointment row (Slot mode for own clinic)
+      if (!skipMainClinic) {
+        const [mainRes] = await conn.query(
+          `INSERT INTO oapp
+            (vn, vstdttm, an, hn, vstdate, vsttime, dct, cln, dscrptn, oappst,
+             fudate, futime, fuok, appoint_datetime, comname, appoint_by, slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, 'HiSlot-Web', ?, ?)`,
+          [
+            vn,
+            vstdttm,
+            an,
+            hn,
+            vstdate,
+            vsttime,
+            dctValue,
+            encodedClinicCln,
+            dscrptn,
+            fudate,
+            futimeInt,
+            appointDatetime,
+            appointBy,
+            slotId,
+          ]
+        );
+        mainId = mainRes.insertId;
+        insertedIds.push({ id: mainId, type: 'CLINIC', cln: encodedClinicCln, futime: futimeInt, dscrptn });
+      }
+
+      // 1b. Insert OTHER clinic appointments (Legacy mode: slot_id = NULL)
+      for (const oc of otherClinics) {
+        const ocEncoded = encodeClinicForOapp(oc.cln);
+        if (!ocEncoded) continue;
+        const ocTimeInt = oc.futime !== undefined && oc.futime !== ''
+          ? timeStrToInt(oc.futime)
+          : 800;
+        const ocHhmm = intToTimeStr(ocTimeInt) || '08:00';
+        const ocDatetime = `${fudate} ${ocHhmm}:00`;
+        const ocDesc = sanitizeTis620Text(oc.dscrptn || '', 90);
+        const [r] = await conn.query(
+          `INSERT INTO oapp
+            (vn, vstdttm, an, hn, vstdate, vsttime, dct, cln, dscrptn, oappst,
+             fudate, futime, fuok, appoint_datetime, comname, appoint_by, slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, 'HiSlot-Web', ?, NULL)`,
+          [
+            vn,
+            vstdttm,
+            an,
+            hn,
+            vstdate,
+            vsttime,
+            dctValue,
+            ocEncoded,
+            ocDesc,
+            fudate,
+            ocTimeInt,
+            ocDatetime,
+            appointBy,
+          ]
+        );
+        if (!mainId) mainId = r.insertId;
+        insertedIds.push({ id: r.insertId, type: 'OTHER_CLINIC', cln: ocEncoded, futime: ocTimeInt, dscrptn: ocDesc });
+      }
+
+      // 2. Insert LAB rows (cln = '7' + labcode)
+      for (const lab of labItems) {
+        const labCln = encodeLabForOapp(lab.code || lab.labcode);
+        if (!labCln) continue;
+        const rowLabTimeInt = lab.futime ? timeStrToInt(lab.futime) : labTimeInt;
+        const rowLabDt = `${fudate} ${intToTimeStr(rowLabTimeInt) || '07:00'}:00`;
+        const labDesc = sanitizeTis620Text(lab.dscrptn || lab.name || lab.labname || labCln, 90);
+        const [r] = await conn.query(
+          `INSERT INTO oapp
+            (vn, vstdttm, an, hn, vstdate, vsttime, dct, cln, dscrptn, oappst,
+             fudate, futime, fuok, appoint_datetime, comname, appoint_by, slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, 'HiSlot-Web', ?, ?)`,
+          [
+            vn,
+            vstdttm,
+            an,
+            hn,
+            vstdate,
+            vsttime,
+            dctValue,
+            labCln,
+            labDesc,
+            fudate,
+            rowLabTimeInt,
+            rowLabDt,
+            appointBy,
+            skipMainClinic ? null : slotId,
+          ]
+        );
+        if (!mainId) mainId = r.insertId;
+        insertedIds.push({ id: r.insertId, type: 'LAB', cln: labCln, futime: rowLabTimeInt, dscrptn: labDesc });
+      }
+
+      // 3. Insert XRAY rows (cln = '8' + xrycode)
+      for (const xr of xrayItems) {
+        const xrCln = encodeXrayForOapp(xr.code || xr.xrycode);
+        if (!xrCln) continue;
+        const rowXrTimeInt = xr.futime ? timeStrToInt(xr.futime) : xrayTimeInt;
+        const rowXrDt = `${fudate} ${intToTimeStr(rowXrTimeInt) || '08:00'}:00`;
+        const xrDesc = sanitizeTis620Text(xr.dscrptn || xr.name || xr.xryname || xrCln, 90);
+        const [r] = await conn.query(
+          `INSERT INTO oapp
+            (vn, vstdttm, an, hn, vstdate, vsttime, dct, cln, dscrptn, oappst,
+             fudate, futime, fuok, appoint_datetime, comname, appoint_by, slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, 'HiSlot-Web', ?, ?)`,
+          [
+            vn,
+            vstdttm,
+            an,
+            hn,
+            vstdate,
+            vsttime,
+            dctValue,
+            xrCln,
+            xrDesc,
+            fudate,
+            rowXrTimeInt,
+            rowXrDt,
+            appointBy,
+            skipMainClinic ? null : slotId,
+          ]
+        );
+        if (!mainId) mainId = r.insertId;
+        insertedIds.push({ id: r.insertId, type: 'XRAY', cln: xrCln, futime: rowXrTimeInt, dscrptn: xrDesc });
+      }
+
+      // 4. Insert Procedure rows (cln = '2' + codeprcd)
+      for (const pr of prcdItems) {
+        const prCln = encodePrcdForOapp(pr.code || pr.codeprcd);
+        if (!prCln) continue;
+        const rowPrTimeInt = pr.futime ? timeStrToInt(pr.futime) : prcdTimeInt;
+        const rowPrDt = `${fudate} ${intToTimeStr(rowPrTimeInt) || fuHhmm}:00`;
+        const prDesc = sanitizeTis620Text(pr.dscrptn || pr.name || pr.nameprcd || prCln, 90);
+        const [r] = await conn.query(
+          `INSERT INTO oapp
+            (vn, vstdttm, an, hn, vstdate, vsttime, dct, cln, dscrptn, oappst,
+             fudate, futime, fuok, appoint_datetime, comname, appoint_by, slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, 'HiSlot-Web', ?, ?)`,
+          [
+            vn,
+            vstdttm,
+            an,
+            hn,
+            vstdate,
+            vsttime,
+            dctValue,
+            prCln,
+            prDesc,
+            fudate,
+            rowPrTimeInt,
+            rowPrDt,
+            appointBy,
+            skipMainClinic ? null : slotId,
+          ]
+        );
+        if (!mainId) mainId = r.insertId;
+        insertedIds.push({ id: r.insertId, type: 'PRCD', cln: prCln, futime: rowPrTimeInt, dscrptn: prDesc });
+      }
+
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    // Write Audit Logs for all created rows
+    const clientIp = extractClientIp(request);
+    const sourceMode = b.sourceMode || (request.user ? 'APP_LOGIN' : 'LEGACY_GET');
+    const actorDct = request.user?.dct || explicitTrim || appointBy || '';
+    const actorName = request.user?.fullName || '';
+    const slotLabel = slotRow?.slot_label || '';
+
+    for (const row of insertedIds) {
+      await writeOappLog({
+        action: 'CREATE',
+        oapp_id: row.id,
+        hn,
+        vn,
+        cln,
+        oapp_cln: row.cln,
+        item_type: row.type,
+        slot_id: row.type === 'OTHER_CLINIC' ? null : (skipMainClinic ? null : slotId),
+        slot_label: row.type === 'OTHER_CLINIC' ? '' : slotLabel,
+        fudate,
+        futime: row.futime,
+        dscrptn: row.dscrptn,
+        dct: dctValue,
+        actor_dct: actorDct,
+        actor_name: actorName,
+        source_mode: sourceMode,
+        client_ip: clientIp,
+        new_data: {
+          id: row.id,
+          hn,
+          vn,
+          cln,
+          oapp_cln: row.cln,
+          type: row.type,
+          slot_id: row.type === 'OTHER_CLINIC' ? null : (skipMainClinic ? null : slotId),
+          fudate,
+          futime: row.futime,
+          dscrptn: row.dscrptn,
+          dct: dctValue,
+        },
+      });
+    }
+
+    // Fire-and-forget LINE หมอพร้อม appointment notification (if enabled by Admin)
+    if (config.morprom.enabled) {
+      (async () => {
+        try {
+          const [ptRows, clnRows, hospRows] = await Promise.all([
+            query(
+              `SELECT p.pop_id, p.pname, p.fname, p.lname, pt2.namepttype
+               FROM pt p
+               LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
+               WHERE p.hn = ? LIMIT 1`,
+              [hn]
+            ),
+            query('SELECT clinic_name FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cln]),
+            query('SELECT hi_hsp_nm, tel FROM setup LIMIT 1'),
+          ]);
+          const pt = ptRows[0];
+          if (!pt || !pt.pop_id) return;
+          const dctMap = await resolveDctNameMap([dctValue]);
+          const dctInfo = dctMap.get(String(dctValue || '').trim());
+          const hospRow = hospRows[0] || {};
+          const res = await sendAppointmentMorpromNotify({
+            cid: pt.pop_id,
+            hn,
+            fullName: `${pt.pname || ''}${pt.fname || ''} ${pt.lname || ''}`.trim(),
+            pttypeName: pt.namepttype || '',
+            clinicName: clnRows[0]?.clinic_name || cln,
+            doctorName: dctInfo?.short || '',
+            hospName: hospRow.hi_hsp_nm
+              ? `โรงพยาบาล${String(hospRow.hi_hsp_nm).replace(/^โรงพยาบาล/, '').trim()}`
+              : config.morprom.hospName,
+            tel: (hospRow.tel || '045-424250-3').split(/fax/i)[0].trim(),
+            isSlot: !skipMainClinic && Boolean(slotId),
+            fudate,
+            futime: futimeInt,
+            slotLabel: slotLabel,
+            labs: labItems.map(l => ({
+              code: l.code || l.labcode,
+              name: l.name || l.labname || l.dscrptn || l.code,
+              time: l.futime || intToTimeStr(labTimeInt),
+            })),
+            xrays: xrayItems.map(x => ({
+              code: x.code || x.xrycode,
+              name: x.name || x.xryname || x.dscrptn || x.code,
+              time: x.futime || intToTimeStr(xrayTimeInt),
+            })),
+            labTime: intToTimeStr(labTimeInt),
+            xrayTime: intToTimeStr(xrayTimeInt),
+            dscrptn,
+            printInstruction: slotRow?.print_instruction || '',
+          });
+          fastify.log.info({ hn, fudate, ok: res.ok, skipped: res.skipped }, '[HiSlot] LINE MorProm notify result');
+        } catch (notifyErr) {
+          fastify.log.warn({ err: notifyErr.message, hn, fudate }, '[HiSlot] LINE MorProm notify failed (non-blocking)');
+        }
+      })();
+    }
+
+    return {
+      ok: true,
+      mainId,
+      encodedClinicCln,
+      dct: dctValue,
+      insertedCount: insertedIds.length,
+      insertedRows: insertedIds,
+    };
+  });
+
+  // Fetch full A5 Print Slip payload for an appointment ID
+  fastify.get('/api/oapp/print/:id', async (request, reply) => {
+    const id = Number(request.params.id);
+    const rows = await query(
+      `SELECT o.id, o.vn, o.hn, DATE_FORMAT(o.vstdate,'%Y-%m-%d') AS vstdate, o.vsttime,
+              o.dct, o.cln AS oapp_cln, o.dscrptn, DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate,
+              (o.fudate < CURDATE()) AS is_past_date,
+              o.futime, o.fuok, o.slot_id, o.appoint_by,
+              p.pname, p.fname, p.lname, p.pop_id, DATE_FORMAT(p.brthdate,'%Y-%m-%d') AS brthdate,
+              p.male, p.hometel, p.pttype, pt2.namepttype
+       FROM oapp o
+       LEFT JOIN pt p ON p.hn = o.hn
+       LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
+       WHERE o.id = ? LIMIT 1`,
+      [id]
+    );
+    if (!rows.length) return reply.code(404).send({ error: 'ไม่พบข้อมูลใบนัด' });
+
+    const ap = rows[0];
+    if (Number(ap.is_past_date) === 1) {
+      return reply.code(403).send({
+        error: 'ไม่สามารถพิมพ์ใบนัดที่เลยวันนัดแล้วได้',
+        code: 'PAST_APPOINTMENT_DATE',
+      });
+    }
+    const [hospRows, slotRows, clinicRows, siblingRows] = await Promise.all([
+      query('SELECT hcode, hi_hsp_nm, hi_chw_nm, addr, tel FROM setup LIMIT 1'),
+      ap.slot_id ? query('SELECT * FROM slot_setup WHERE id = ? LIMIT 1', [ap.slot_id]) : Promise.resolve([]),
+      query(
+        'SELECT * FROM slot_clinic WHERE BINARY cln = ? OR BINARY oapp_cln_code = ? LIMIT 1',
+        [ap.oapp_cln, ap.oapp_cln]
+      ),
+      query(
+        `SELECT id, cln, futime, dscrptn
+         FROM oapp
+         WHERE hn = ? AND fudate = ? AND id != ?
+           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')
+         ORDER BY cln ASC`,
+        [ap.hn, ap.fudate, ap.id]
+      ),
+    ]);
+
+    // Fallback clinic name from hi.cln if not in slot_clinic
+    let clinicName = clinicRows[0]?.clinic_name || '';
+    if (!clinicName) {
+      const c2 = await query('SELECT dspname, namecln FROM cln WHERE BINARY cln = ? LIMIT 1', [ap.oapp_cln]);
+      clinicName = c2[0]?.dspname || c2[0]?.namecln || ap.oapp_cln;
+    }
+
+    const dctInfo = await resolveDctFullInfo(ap.dct);
+    const slot = slotRows[0] || null;
+
+    const labs = siblingRows
+      .filter(r => String(r.cln).startsWith('7'))
+      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, time: intToTimeStr(r.futime) }));
+    const xrays = siblingRows
+      .filter(r => String(r.cln).startsWith('8'))
+      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, time: intToTimeStr(r.futime) }));
+    const prcds = siblingRows
+      .filter(r => String(r.cln).startsWith('2'))
+      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, time: intToTimeStr(r.futime) }));
+
+    return {
+      hospital: hospRows[0] || { hi_hsp_nm: 'โรงพยาบาล', addr: '', tel: '' },
+      appointment: {
+        id: ap.id,
+        vn: ap.vn,
+        hn: ap.hn,
+        patientName: `${ap.pname || ''}${ap.fname || ''} ${ap.lname || ''}`.trim(),
+        ageText: calcAgeText(ap.brthdate),
+        sex: ap.male === '1' ? 'ชาย' : ap.male === '2' ? 'หญิง' : '-',
+        hometel: ap.hometel || '',
+        pttypeName: ap.namepttype || ap.pttype || '-',
+        clinicCode: clinicRows[0]?.cln || ap.oapp_cln,
+        oappCln: ap.oapp_cln,
+        clinicName,
+        dct: ap.dct || '',
+        doctorName: dctInfo.doctorName,
+        recorderName: dctInfo.recorderName,
+        vstdate: ap.vstdate,
+        fudate: ap.fudate,
+        futime: Number(ap.futime || 0),
+        futimeText: intToTimeStr(ap.futime) || '09:00',
+        slotLabel: slot ? slot.slot_label : (intToTimeStr(ap.futime) || '-'),
+        printInstruction: slot?.print_instruction || 'กรุณามาตรงเวลานัดหมาย หากไม่สามารถมาตามนัดได้ กรุณาติดต่อโรงพยาบาลล่วงหน้า',
+        dscrptn: ap.dscrptn || '',
+        fuok: Number(ap.fuok || 0),
+        labs,
+        xrays,
+        prcds,
+      },
+    };
+  });
+
+  // Stream A5 PDF directly (matching d:\api\pdf-api\controllers\appointment.js)
+  fastify.get('/api/oapp/pdf/:id', async (request, reply) => {
+    await optionalAuth(request);
+    const id = Number(request.params.id);
+    const pageSize = String(request.query?.size || 'A5').toUpperCase() === 'A4' ? 'A4' : 'A5';
+
+    const rows = await query(
+      `SELECT o.id, o.vn, o.an, o.hn, DATE_FORMAT(o.vstdate,'%Y-%m-%d') AS vstdate, o.vsttime,
+              o.dct, o.cln AS oapp_cln, o.dscrptn, DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate,
+              (o.fudate < CURDATE()) AS is_past_date,
+              o.futime, o.fuok, o.slot_id, o.appoint_by,
+              p.pname, p.fname, p.lname, DATE_FORMAT(p.brthdate,'%Y-%m-%d') AS brthdate,
+              p.male, p.hometel, p.pttype, pt2.namepttype
+       FROM oapp o
+       LEFT JOIN pt p ON p.hn = o.hn
+       LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
+       WHERE o.id = ? LIMIT 1`,
+      [id]
+    );
+    if (!rows.length) {
+      return reply.code(404).send({ error: 'ไม่พบข้อมูลใบนัด' });
+    }
+
+    const ap = rows[0];
+    if (Number(ap.is_past_date) === 1) {
+      return reply.code(403).send({
+        error: 'ไม่สามารถพิมพ์ใบนัดที่เลยวันนัดแล้วได้',
+        code: 'PAST_APPOINTMENT_DATE',
+      });
+    }
+    const [hospRows, slotRows, clinicRows, siblingRows, adviceRows] = await Promise.all([
+      query('SELECT hcode, hi_hsp_nm, hi_chw_nm, addr, tel FROM setup LIMIT 1'),
+      ap.slot_id ? query('SELECT * FROM slot_setup WHERE id = ? LIMIT 1', [ap.slot_id]) : Promise.resolve([]),
+      query(
+        'SELECT * FROM slot_clinic WHERE BINARY cln = ? OR BINARY oapp_cln_code = ? LIMIT 1',
+        [ap.oapp_cln, ap.oapp_cln]
+      ),
+      query(
+        `SELECT id, cln, DATE_FORMAT(fudate,'%Y-%m-%d') AS fudate, futime, dscrptn
+         FROM oapp
+         WHERE hn = ? AND fudate = ? AND id != ?
+           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')
+         ORDER BY cln ASC`,
+        [ap.hn, ap.fudate, ap.id]
+      ),
+      ap.vn
+        ? query('SELECT advice FROM visitadvice WHERE an = 0 AND vn = ? LIMIT 1', [ap.vn]).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    let clinicName = clinicRows[0]?.clinic_name || '';
+    if (!clinicName) {
+      const c2 = await query('SELECT dspname, namecln FROM cln WHERE BINARY cln = ? LIMIT 1', [ap.oapp_cln]);
+      clinicName = (c2[0]?.dspname || c2[0]?.namecln || ap.oapp_cln || '').trim();
+    }
+
+    const dctInfo = await resolveDctFullInfo(ap.dct);
+    const slot = slotRows[0] || null;
+
+    const labs = siblingRows
+      .filter(r => String(r.cln).startsWith('7'))
+      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, fudate: r.fudate, time: intToTimeStr(r.futime) }));
+    const xrays = siblingRows
+      .filter(r => String(r.cln).startsWith('8'))
+      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, fudate: r.fudate, time: intToTimeStr(r.futime) }));
+    const prcds = siblingRows
+      .filter(r => String(r.cln).startsWith('2'))
+      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, fudate: r.fudate, time: intToTimeStr(r.futime) }));
+
+    const pdfBuf = await generateAppointmentPdfBuffer({
+      hospital: hospRows[0] || {},
+      patient: {
+        hn: ap.hn,
+        an: ap.an || 0,
+        patientName: `${ap.pname || ''}${ap.fname || ''} ${ap.lname || ''}`.trim(),
+        ageText: calcAgeText(ap.brthdate),
+        pttypeName: ap.namepttype ? `(${ap.pttype}) ${ap.namepttype}` : (ap.pttype || '-'),
+        vstdate: ap.vstdate,
+        vsttime: ap.vsttime,
+      },
+      pages: [{
+        clinicName,
+        isSlot: Boolean(ap.slot_id && Number(ap.slot_id) > 0),
+        slotLabel: slot?.slot_label || '',
+        noteTemplate: slot?.note_template || '',
+        doctorName: dctInfo.doctorName,
+        recorderName: dctInfo.recorderName,
+        printInstruction: slot?.print_instruction || '',
+        items: [{
+          fudate: ap.fudate,
+          futime: Number(ap.futime || 0),
+          clinicName,
+          dscrptn: ap.dscrptn || '',
+        }],
+        labs,
+        xrays,
+        prcds,
+      }],
+      advice: adviceRows[0]?.advice || '',
+      printerName: request.user?.fullName || (dctInfo.recorderName !== '-' ? dctInfo.recorderName : dctInfo.doctorName),
+      pageSize,
+    });
+
+    reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `inline; filename="appointment_${ap.hn}_${ap.id}.pdf"`)
+      .header('Cache-Control', 'no-store');
+    return reply.send(pdfBuf);
+  });
+
+  // Update / Move Slot of an appointment
+  fastify.put('/api/oapp/:id', async (request, reply) => {
+    await optionalAuth(request);
+    const id = Number(request.params.id);
+    const b = request.body || {};
+
+    const existingRows = await query(
+      `SELECT o.*, DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate_ymd,
+              ss.cln AS slot_cln, ss.slot_label AS old_slot_label
+       FROM oapp o
+       LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+       WHERE o.id = ? LIMIT 1`,
+      [id]
+    );
+    if (!existingRows.length) return reply.code(404).send({ error: 'ไม่พบรายการนัด' });
+    const cur = existingRows[0];
+
+    const newFudate = b.fudate ? toYmd(b.fudate) : toYmd(cur.fudate_ymd || cur.fudate);
+    const oldFudateCheck = toYmd(cur.fudate_ymd || cur.fudate);
+    if (b.fudate) {
+      const holRows = await query('SELECT TRIM(holiname) AS holiname FROM holiday WHERE date = ? LIMIT 1', [newFudate]);
+      const dtCheck = new Date(`${newFudate}T00:00:00`);
+      const isWeekend = dtCheck.getDay() === 0 || dtCheck.getDay() === 6;
+      if (holRows.length > 0 || isWeekend) {
+        const reason = holRows[0]?.holiname || (dtCheck.getDay() === 0 ? 'วันอาทิตย์' : 'วันเสาร์');
+        return reply.code(409).send({
+          error: `วันที่ ${formatThaiDateBe(newFudate)} เป็นวันหยุด (${reason}) ไม่สามารถย้ายนัดไปวันหยุดได้`,
+          code: 'HOLIDAY_CONFLICT',
+        });
+      }
+      if (newFudate !== oldFudateCheck) {
+        const curClnCode = cur.slot_cln || cur.cln || '';
+        const moveMatchCodes = getOappMatchCodesForClinic(curClnCode);
+        if (moveMatchCodes.length > 0) {
+          const dupMove = await query(
+            `SELECT o.id, o.futime, o.slot_id, ss.slot_label
+             FROM oapp o
+             LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+             WHERE o.hn = ? AND o.fudate = ? AND o.id != ?
+               AND BINARY o.cln IN (${moveMatchCodes.map(() => '?').join(',')})
+             LIMIT 1`,
+            [cur.hn, newFudate, id, ...moveMatchCodes]
+          );
+          if (dupMove.length > 0) {
+            const isSlotDup = Boolean(dupMove[0].slot_id && Number(dupMove[0].slot_id) > 0);
+            const timeText = intToTimeStr(dupMove[0].futime);
+            const existLabel = isSlotDup ? (dupMove[0].slot_label || `${timeText} น.`) : (timeText ? `เวลา ${timeText} น.` : 'ไม่ระบุเวลา');
+            return reply.code(409).send({
+              error: `ผู้ป่วย HN ${cur.hn} มีนัด${isSlotDup ? ' Slot' : 'แบบปกติ'} ของคลินิกนี้ในวันที่ ${formatThaiDateBe(newFudate)} (${existLabel}) อยู่แล้ว ไม่สามารถย้ายนัดซ้ำวันได้`,
+              code: isSlotDup ? 'DUPLICATE_SAME_CLINIC_SLOT' : 'DUPLICATE_SAME_CLINIC_NORMAL',
+            });
+          }
+        }
+      }
+    }
+    const newSlotId = b.slot_id !== undefined ? (b.slot_id ? Number(b.slot_id) : null) : cur.slot_id;
+    let newFutime = b.futime !== undefined ? Number(b.futime) : Number(cur.futime);
+    let newSlotLabel = cur.old_slot_label || '';
+    let newSlotCln = cur.slot_cln || cur.cln || '';
+
+    if (newSlotId) {
+      const sRows = await query('SELECT cln, slot_label, futime_int FROM slot_setup WHERE id = ? LIMIT 1', [newSlotId]);
+      if (sRows[0]) {
+        newSlotLabel = sRows[0].slot_label || newSlotLabel;
+        newSlotCln = sRows[0].cln || newSlotCln;
+        if (b.futime === undefined) newFutime = Number(sRows[0].futime_int);
+      }
+    }
+
+    const newDesc = b.dscrptn !== undefined ? sanitizeTis620Text(b.dscrptn, 90) : cur.dscrptn;
+    const newFuok = b.fuok !== undefined ? Number(b.fuok) : Number(cur.fuok);
+    const newDct = b.dct !== undefined ? String(b.dct).trim().slice(0, 5) : cur.dct;
+    const appointDatetime = `${newFudate} ${intToTimeStr(newFutime) || '09:00'}:00`;
+
+    await query(
+      `UPDATE oapp SET fudate = ?, futime = ?, slot_id = ?, dscrptn = ?, fuok = ?, dct = ?, appoint_datetime = ?
+       WHERE id = ?`,
+      [newFudate, newFutime, newSlotId, newDesc, newFuok, newDct, appointDatetime, id]
+    );
+
+    // If fudate changed, also sync sibling LAB/XRAY/PRCD rows from the same VN & old fudate
+    const oldFudate = toYmd(cur.fudate_ymd || cur.fudate);
+    let syncedSiblings = 0;
+    if (b.syncSiblings !== false && newFudate !== oldFudate) {
+      const syncRes = await query(
+        `UPDATE oapp SET fudate = ?, slot_id = ?
+         WHERE hn = ? AND fudate = ? AND id != ? AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')`,
+        [newFudate, newSlotId, cur.hn, oldFudate, id]
+      );
+      syncedSiblings = syncRes.affectedRows || 0;
+    }
+
+    await writeOappLog({
+      action: 'UPDATE',
+      oapp_id: id,
+      hn: cur.hn,
+      vn: cur.vn,
+      cln: newSlotCln,
+      oapp_cln: cur.cln,
+      item_type: detectItemTypeFromOappCln(cur.cln),
+      slot_id: newSlotId,
+      slot_label: newSlotLabel,
+      fudate: newFudate,
+      futime: newFutime,
+      dscrptn: newDesc,
+      dct: newDct,
+      actor_dct: request.user?.dct || String(b.actorDct || '').trim() || 'WEB',
+      actor_name: request.user?.fullName || '',
+      source_mode: request.user ? 'APP_LOGIN' : 'LEGACY_GET',
+      client_ip: extractClientIp(request),
+      note: syncedSiblings ? `ย้ายนัดพร้อมรายการ LAB/X-RAY ร่วม ${syncedSiblings} รายการ` : '',
+      old_data: {
+        fudate: oldFudate,
+        futime: Number(cur.futime || 0),
+        slot_id: cur.slot_id || null,
+        slot_label: cur.old_slot_label || '',
+        dscrptn: cur.dscrptn || '',
+        dct: cur.dct || '',
+        fuok: Number(cur.fuok || 0),
+      },
+      new_data: {
+        fudate: newFudate,
+        futime: newFutime,
+        slot_id: newSlotId,
+        slot_label: newSlotLabel,
+        dscrptn: newDesc,
+        dct: newDct,
+        fuok: newFuok,
+        syncedSiblings,
+      },
+    });
+
+    return { ok: true, id };
+  });
+
+  // Preview appointment details before deletion (used by Delete Confirmation Modal)
+  fastify.get('/api/oapp/:id/delete-info', async (request, reply) => {
+    await optionalAuth(request);
+    const id = Number(request.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return reply.code(400).send({ error: 'รหัสรายการนัดไม่ถูกต้อง' });
+    }
+    const scopeCln = String(request.query?.scopeCln || '').trim();
+
+    const rows = await query(
+      `SELECT o.id, o.hn, o.vn, o.cln, o.dct, o.dscrptn, o.futime, o.fuok,
+              DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate,
+              (o.fudate < CURDATE()) AS is_past_date,
+              o.slot_id,
+              ss.cln AS slot_cln, ss.slot_label,
+              p.pname, p.fname, p.lname, DATE_FORMAT(p.brthdate,'%Y-%m-%d') AS brthdate,
+              p.male, p.pttype, pt2.namepttype,
+              COALESCE(
+                NULLIF(TRIM(sc.clinic_name), ''),
+                NULLIF(TRIM(c_exact.dspname), ''),
+                NULLIF(TRIM(c_exact.namecln), ''),
+                NULLIF(TRIM(c_short.dspname), ''),
+                NULLIF(TRIM(c_short.namecln), ''),
+                NULLIF(TRIM(c_pfx.dspname), ''),
+                NULLIF(TRIM(c_pfx.namecln), ''),
+                o.cln
+              ) AS clinic_name
+       FROM oapp o
+       LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+       LEFT JOIN slot_clinic sc ON BINARY sc.cln = o.cln OR BINARY sc.oapp_cln_code = o.cln
+       LEFT JOIN pt p ON p.hn = o.hn
+       LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
+       LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
+       LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
+       LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
+                            AND BINARY c_pfx.cln = CONCAT(LEFT(o.cln, 1), '0100')
+       WHERE o.id = ? LIMIT 1`,
+      [id]
+    );
+    if (!rows.length) return reply.code(404).send({ error: 'ไม่พบรายการนัด' });
+    const cur = rows[0];
+
+    const isSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
+    const itemType = detectItemTypeFromOappCln(cur.cln);
+    let canDelete = isSlot;
+    let blockReason = isSlot ? '' : 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)';
+    let blockCode = isSlot ? '' : 'FORBIDDEN_NON_SLOT';
+
+    if (canDelete && scopeCln) {
+      const allowedCodes = getOappMatchCodesForClinic(scopeCln);
+      const curCln = String(cur.cln || '').trim();
+      const slotCln = String(cur.slot_cln || '').trim();
+      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln;
+      if (!belongsToClinic) {
+        canDelete = false;
+        blockReason = 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น';
+        blockCode = 'FORBIDDEN_OTHER_CLINIC';
+      }
+    }
+
+    const dctCode = String(cur.dct || '').trim();
+    const dctMap = await resolveDctNameMap(dctCode ? [dctCode] : []);
+    const resolvedDct = dctMap.get(dctCode);
+
+    // Fetch sibling Slot LAB/XRAY/PRCD rows attached to this main clinic Slot appointment
+    let siblings = [];
+    if (isSlot && itemType === 'CLINIC') {
+      const sibRows = await query(
+        `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id
+         FROM oapp o
+         WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
+           AND o.slot_id IS NOT NULL AND o.slot_id > 0
+           AND LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
+         ORDER BY o.cln ASC, o.id ASC`,
+        [cur.hn, cur.fudate, cur.vn, cur.id]
+      );
+      siblings = sibRows.map(s => ({
+        id: s.id,
+        cln: s.cln,
+        itemType: detectItemTypeFromOappCln(s.cln),
+        dscrptn: s.dscrptn || s.cln,
+        futime: Number(s.futime || 0),
+        futimeText: intToTimeStr(s.futime) || '-',
+      }));
+    }
+
+    return {
+      appointment: {
+        id: cur.id,
+        hn: cur.hn,
+        vn: cur.vn,
+        patientName: `${cur.pname || ''}${cur.fname || ''} ${cur.lname || ''}`.trim() || `HN ${cur.hn}`,
+        ageText: calcAgeText(cur.brthdate),
+        sex: cur.male === '1' ? 'ชาย' : cur.male === '2' ? 'หญิง' : '-',
+        pttypeName: cur.namepttype || cur.pttype || '-',
+        cln: cur.cln,
+        clinicName: String(cur.clinic_name || cur.cln || '').trim(),
+        itemType,
+        slot_id: cur.slot_id ? Number(cur.slot_id) : null,
+        slotCln: String(cur.slot_cln || '').trim(),
+        slotLabel: cur.slot_label || (intToTimeStr(cur.futime) || '-'),
+        isSlot,
+        fudate: cur.fudate,
+        isPastDate: Number(cur.is_past_date) === 1,
+        futime: Number(cur.futime || 0),
+        futimeText: intToTimeStr(cur.futime) || '-',
+        dct: dctCode,
+        dctName: resolvedDct ? resolvedDct.short : (dctCode || '-'),
+        dctFullTitle: resolvedDct ? resolvedDct.full : (dctCode || '-'),
+        dscrptn: cur.dscrptn || '',
+        fuok: Number(cur.fuok || 0),
+      },
+      siblings,
+      canDelete,
+      blockReason,
+      blockCode,
+    };
+  });
+
+  // Delete appointment (STRICT: Slot-only AND scoped to GET clinic when scopeCln is supplied)
+  fastify.delete('/api/oapp/:id', async (request, reply) => {
+    await optionalAuth(request);
+    const id = Number(request.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return reply.code(400).send({ error: 'รหัสรายการนัดไม่ถูกต้อง' });
+    }
+    const deleteSiblings = request.query?.siblings === '1';
+    const scopeCln = String(request.query?.scopeCln || '').trim();
+    const actorDctQuery = String(request.query?.actorDct || '').trim();
+
+    const existingRows = await query(
+      `SELECT o.id, o.hn, o.vn, o.cln, o.dct, o.dscrptn, o.futime, o.fuok,
+              DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.slot_id,
+              ss.cln AS slot_cln, ss.slot_label
+       FROM oapp o
+       LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+       WHERE o.id = ? LIMIT 1`,
+      [id]
+    );
+    if (!existingRows.length) return reply.code(404).send({ error: 'ไม่พบรายการนัด' });
+    const cur = existingRows[0];
+
+    // Enforce Rule 1: Allow deleting ONLY Slot-managed appointments (slot_id > 0)
+    if (!cur.slot_id || Number(cur.slot_id) <= 0) {
+      return reply.code(403).send({
+        error: 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)',
+        code: 'FORBIDDEN_NON_SLOT',
+      });
+    }
+
+    // Enforce Rule 2: When opened via GET with cln, allow deleting ONLY appointments belonging to scopeCln
+    if (scopeCln) {
+      const allowedCodes = getOappMatchCodesForClinic(scopeCln);
+      const curCln = String(cur.cln || '').trim();
+      const slotCln = String(cur.slot_cln || '').trim();
+      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln;
+      if (!belongsToClinic) {
+        return reply.code(403).send({
+          error: 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น',
+          code: 'FORBIDDEN_OTHER_CLINIC',
+        });
+      }
+    }
+
+    // Capture sibling Slot rows BEFORE deletion so we can audit-log each one
+    let siblingList = [];
+    if (deleteSiblings) {
+      siblingList = await query(
+        `SELECT o.id, o.hn, o.vn, o.cln, o.dct, o.dscrptn, o.futime, o.fuok,
+                DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.slot_id,
+                ss.cln AS slot_cln, ss.slot_label
+         FROM oapp o
+         LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+         WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
+           AND o.slot_id IS NOT NULL AND o.slot_id > 0
+           AND LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')`,
+        [cur.hn, cur.fudate, cur.vn, id]
+      );
+    }
+
+    await query('DELETE FROM oapp WHERE id = ?', [id]);
+
+    let deletedSiblings = 0;
+    if (siblingList.length > 0) {
+      const sibIds = siblingList.map(s => s.id);
+      const res = await query(
+        `DELETE FROM oapp WHERE id IN (${sibIds.map(() => '?').join(',')})`,
+        sibIds
+      );
+      deletedSiblings = res.affectedRows || 0;
+    }
+
+    const clientIp = extractClientIp(request);
+    const sourceMode = scopeCln ? 'LEGACY_GET' : (request.user ? 'APP_LOGIN' : 'LEGACY_GET');
+    const actorDct = request.user?.dct || actorDctQuery || '';
+    const actorName = request.user?.fullName || '';
+
+    // Write Audit Log for deleted main row
+    await writeOappLog({
+      action: 'DELETE',
+      oapp_id: cur.id,
+      hn: cur.hn,
+      vn: cur.vn,
+      cln: cur.slot_cln || scopeCln || cur.cln,
+      oapp_cln: cur.cln,
+      item_type: detectItemTypeFromOappCln(cur.cln),
+      slot_id: cur.slot_id,
+      slot_label: cur.slot_label || '',
+      fudate: cur.fudate,
+      futime: Number(cur.futime || 0),
+      dscrptn: cur.dscrptn || '',
+      dct: cur.dct || '',
+      actor_dct: actorDct,
+      actor_name: actorName,
+      source_mode: sourceMode,
+      client_ip: clientIp,
+      note: scopeCln ? `ลบจาก GET cln=${scopeCln}` : '',
+      old_data: cur,
+    });
+
+    // Write Audit Log for any deleted sibling LAB/XRAY/PRCD Slot rows
+    for (const s of siblingList) {
+      await writeOappLog({
+        action: 'DELETE',
+        oapp_id: s.id,
+        hn: s.hn,
+        vn: s.vn,
+        cln: s.slot_cln || cur.slot_cln || scopeCln || s.cln,
+        oapp_cln: s.cln,
+        item_type: detectItemTypeFromOappCln(s.cln),
+        slot_id: s.slot_id,
+        slot_label: s.slot_label || '',
+        fudate: s.fudate,
+        futime: Number(s.futime || 0),
+        dscrptn: s.dscrptn || '',
+        dct: s.dct || '',
+        actor_dct: actorDct,
+        actor_name: actorName,
+        source_mode: sourceMode,
+        client_ip: clientIp,
+        note: `ลบร่วมกับนัดหลัก #${cur.id}`,
+        old_data: s,
+      });
+    }
+
+    return { ok: true, deletedId: id, deletedSiblings };
+  });
+
+  // Query Audit Logs from hi.slot_oapp_log
+  fastify.get('/api/oapp/logs', { preHandler: [requireAuth] }, async (request) => {
+    const action = String(request.query?.action || '').trim().toUpperCase();
+    const hn = request.query?.hn ? Number(request.query.hn) : 0;
+    const cln = String(request.query?.cln || '').trim();
+    const from = toYmd(request.query?.from);
+    const to = toYmd(request.query?.to);
+    const limit = Math.min(500, Math.max(10, Number(request.query?.limit || 200)));
+
+    const where = ['1=1'];
+    const params = [];
+    if (action && ['CREATE', 'UPDATE', 'DELETE'].includes(action)) {
+      where.push('l.action = ?');
+      params.push(action);
+    }
+    if (hn > 0) {
+      where.push('l.hn = ?');
+      params.push(hn);
+    }
+    if (cln && cln !== 'ALL') {
+      where.push('BINARY l.cln = ?');
+      params.push(cln);
+    }
+    if (from) {
+      where.push('DATE(l.created_at) >= ?');
+      params.push(from);
+    }
+    if (to) {
+      where.push('DATE(l.created_at) <= ?');
+      params.push(to);
+    }
+
+    const rows = await query(
+      `SELECT l.id, l.action, l.oapp_id, l.hn, l.vn, l.cln, l.oapp_cln, l.item_type,
+              l.slot_id, l.slot_label, DATE_FORMAT(l.fudate,'%Y-%m-%d') AS fudate,
+              l.futime, l.dscrptn, l.dct, l.dct_name, l.actor_dct, l.actor_name,
+              l.source_mode, l.client_ip, l.note, l.old_data, l.new_data,
+              DATE_FORMAT(l.created_at,'%Y-%m-%d %H:%i:%s') AS created_at,
+              CONCAT(COALESCE(p.pname,''), COALESCE(p.fname,''), ' ', COALESCE(p.lname,'')) AS patient_name,
+              COALESCE(sc.clinic_name, l.cln) AS clinic_name
+       FROM slot_oapp_log l
+       LEFT JOIN pt p ON p.hn = l.hn
+       LEFT JOIN slot_clinic sc ON BINARY sc.cln = l.cln
+       WHERE ${where.join(' AND ')}
+       ORDER BY l.id DESC
+       LIMIT ?`,
+      [...params, limit]
+    );
+
+    return {
+      count: rows.length,
+      logs: rows.map(r => ({
+        ...r,
+        patient_name: String(r.patient_name || '').trim() || `HN ${r.hn}`,
+        futimeText: intToTimeStr(r.futime),
+      })),
+    };
+  });
+}

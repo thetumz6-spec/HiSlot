@@ -1,0 +1,490 @@
+import { api, escapeHtml, showToast, attach24hTimeInputs, normalize24hTime } from '../api.js';
+import { attachEnterFocus } from '../enter-focus.js';
+
+const WEEKDAYS = [
+  { id: '1', label: 'จ' },
+  { id: '2', label: 'อ' },
+  { id: '3', label: 'พ' },
+  { id: '4', label: 'พฤ' },
+  { id: '5', label: 'ศ' },
+  { id: '6', label: 'ส' },
+  { id: '7', label: 'อา' },
+];
+
+const PRESET_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00'];
+
+function splitCsv(str) {
+  return String(str || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+function renderLabTagsHtml(labTimesStr, allowLab) {
+  if (!allowLab) return '<span class="text-muted text-sm">ปิด</span>';
+  const list = splitCsv(labTimesStr);
+  if (!list.length) return '<span class="tag-pill tag-amber">เปิด (ไม่ระบุเวลา)</span>';
+  return `<div class="tag-list">${list.map(t => `<span class="tag-pill tag-amber font-mono">${escapeHtml(t)}</span>`).join('')}</div>`;
+}
+
+function renderDayTagsHtml(activeDaysStr) {
+  const set = new Set(splitCsv(activeDaysStr || '1,2,3,4,5'));
+  const tags = WEEKDAYS.filter(w => set.has(w.id)).map(w => {
+    const cls = w.id === '6' || w.id === '7' ? 'tag-rose' : 'tag-sky';
+    return `<span class="tag-pill ${cls}">${w.label}</span>`;
+  });
+  return tags.length ? `<div class="tag-list">${tags.join('')}</div>` : '<span class="text-muted">-</span>';
+}
+
+export async function renderSlotSetupView(container) {
+  let table = null;
+  let clinics = [];
+  let currentCln = '';
+  const autoActiveDays = new Set(['1', '2', '3', '4', '5']);
+
+  container.innerHTML = `
+    <div id="ss-root" data-enter-scope>
+      <!-- Auto Calculate Card -->
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">คำนวณตาราง Slot อัตโนมัติ (<code>hi.slot_setup</code>)</h3>
+          <span class="text-sm text-muted">ค่าเริ่มต้น 09:00 - 14:00 ทุก 1 ชม. • พักเที่ยง 12:00 - 13:00</span>
+        </div>
+        <div class="card-body">
+          <div class="grid grid-4">
+            <div class="form-group">
+              <label class="form-label">เลือกคลินิก</label>
+              <select id="ss-cln" class="form-select"></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">เวลาเริ่มตรวจ (24 ชม.)</label>
+              <input id="ss-start" type="text" data-time24 class="form-control font-mono" value="09:00">
+            </div>
+            <div class="form-group">
+              <label class="form-label">เวลาสิ้นสุด (24 ชม.)</label>
+              <input id="ss-end" type="text" data-time24 class="form-control font-mono" value="14:00">
+            </div>
+            <div class="form-group">
+              <label class="form-label">ระยะเวลาต่อ Slot (นาที)</label>
+              <select id="ss-interval" class="form-select">
+                <option value="60" selected>60 นาที (ทุก 1 ชม.)</option>
+                <option value="30">30 นาที</option>
+                <option value="45">45 นาที</option>
+                <option value="90">90 นาที</option>
+                <option value="120">120 นาที</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">เวลาเริ่มพักเที่ยง (24 ชม.)</label>
+              <input id="ss-brk-start" type="text" data-time24 class="form-control font-mono" value="12:00">
+            </div>
+            <div class="form-group">
+              <label class="form-label">เวลาสิ้นสุดพักเที่ยง (24 ชม.)</label>
+              <input id="ss-brk-end" type="text" data-time24 class="form-control font-mono" value="13:00">
+            </div>
+            <div class="form-group">
+              <label class="form-label">จำนวนรับต่อ Slot (โควต้า)</label>
+              <input id="ss-quota" type="number" class="form-control" value="20" min="1" max="500">
+            </div>
+            <div class="form-group">
+              <label class="form-label">วันทำการ (เลือก Tag)</label>
+              <div class="tag-toggle-group" id="ss-auto-days">
+                ${WEEKDAYS.map(w => `
+                  <button type="button" class="tag-toggle ${autoActiveDays.has(w.id) ? 'active' : ''}" data-day="${w.id}">${w.label}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-between items-center mt-3" style="padding-top:0.75rem; border-top:1px solid var(--border); flex-wrap:wrap; gap:0.75rem;">
+            <label class="toggle-switch">
+              <input id="ss-apply-all" type="checkbox">
+              <span class="toggle-track"></span>
+              <span>ใช้ตารางนี้กับทุกคลินิกในระบบ</span>
+            </label>
+            <button id="ss-btn-auto" type="button" class="btn btn-primary" data-enter-submit>คำนวณ Slot อัตโนมัติ</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manual Tabulator Table -->
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">ตาราง Slot แบบ Manual (ปรับเวลา / โควต้า / เงื่อนไข LAB-XRAY เองได้)</h3>
+          <button id="ss-btn-add" type="button" class="btn btn-success btn-sm">+ เพิ่ม Slot เอง (Manual)</button>
+        </div>
+        <div class="card-body">
+          <div id="ss-table"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  attachEnterFocus(container.querySelector('#ss-root'));
+  attach24hTimeInputs(container.querySelector('#ss-root'));
+  const elCln = container.querySelector('#ss-cln');
+
+  container.querySelectorAll('#ss-auto-days [data-day]').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.day;
+      if (autoActiveDays.has(id)) autoActiveDays.delete(id);
+      else autoActiveDays.add(id);
+      btn.classList.toggle('active', autoActiveDays.has(id));
+    };
+  });
+
+  async function loadClinics() {
+    const res = await api('/api/master/slot-clinics');
+    clinics = res.clinics || [];
+    elCln.innerHTML = clinics
+      .map(c => `<option value="${escapeHtml(c.cln)}">${escapeHtml(c.cln)} - ${escapeHtml(c.clinic_name)} (oapp: ${escapeHtml(c.oapp_cln_code)})</option>`)
+      .join('');
+    if (clinics.length) {
+      currentCln = clinics[0].cln;
+      await loadSlots();
+    }
+  }
+
+  async function loadSlots() {
+    currentCln = elCln.value;
+    if (!currentCln) return;
+    const res = await api(`/api/slots/setup?cln=${encodeURIComponent(currentCln)}`);
+    const rows = res.slots || [];
+
+    const target = container.querySelector('#ss-table');
+    if (table) {
+      table.setData(rows).then(() => table.redraw(true));
+      return;
+    }
+
+    table = new Tabulator(target, {
+      data: rows,
+      layout: 'fitDataFill',
+      placeholder: 'ยังไม่มีการตั้งค่า Slot สำหรับคลินิกนี้ กดปุ่ม "คำนวณ Slot อัตโนมัติ" หรือ "+ เพิ่ม Slot เอง"',
+      columnDefaults: {
+        vertAlign: 'middle',
+        resizable: true,
+      },
+      columns: [
+        { title: '#', field: 'slot_no', hozAlign: 'center' },
+        {
+          title: 'ช่วงเวลา Slot', field: 'slot_label',
+          formatter: c => {
+            const d = c.getRow().getData();
+            return `<div><strong>${escapeHtml(d.slot_label)}</strong></div><div class="text-sm text-muted font-mono" style="font-size:0.72rem;">${String(d.start_time || '').slice(0, 5)} - ${String(d.end_time || '').slice(0, 5)}</div>`;
+          },
+        },
+        {
+          title: 'โควต้า', field: 'max_quota', hozAlign: 'center',
+          formatter: c => c.getRow().getData().is_break
+            ? '<span class="tag-pill tag-slate">พัก</span>'
+            : `<strong>${c.getValue()}</strong>`,
+        },
+        {
+          title: 'วันทำการ', field: 'active_days',
+          formatter: c => renderDayTagsHtml(c.getValue()),
+        },
+        {
+          title: 'เวลาเจาะ LAB', field: 'lab_times',
+          formatter: c => renderLabTagsHtml(c.getValue(), c.getRow().getData().allow_lab),
+        },
+        {
+          title: 'X-RAY', field: 'allow_xray', hozAlign: 'center',
+          formatter: c => {
+            const d = c.getRow().getData();
+            return d.allow_xray ? `<span class="tag-pill tag-indigo">ก่อน ${d.xray_before_mins} น.</span>` : '<span class="text-muted text-sm">ปิด</span>';
+          },
+        },
+        { title: 'หมายเหตุ (dscrptn)', field: 'note_template' },
+        {
+          title: 'สถานะ', field: 'is_active', hozAlign: 'center',
+          formatter: c => Number(c.getValue()) === 1
+            ? '<span class="tag-pill tag-emerald">เปิด</span>'
+            : '<span class="tag-pill tag-rose">ปิด</span>',
+        },
+        {
+          title: 'จัดการ', hozAlign: 'center', headerSort: false,
+          formatter: () => `
+            <button class="btn btn-sm btn-outline" data-act="edit">แก้ไข</button>
+            <button class="btn btn-sm btn-danger" data-act="del">ลบ</button>
+          `,
+          cellClick: async (e, cell) => {
+            const act = e.target.closest('button')?.dataset.act;
+            const d = cell.getRow().getData();
+            if (act === 'edit') openSlotModal(d);
+            else if (act === 'del') {
+              if (!confirm(`ยืนยันลบ Slot "${d.slot_label}" ?`)) return;
+              await api(`/api/slots/setup/${d.id}`, { method: 'DELETE' });
+              showToast('ลบ Slot เรียบร้อย', 'success');
+              loadSlots();
+            }
+          },
+        },
+      ],
+    });
+  }
+
+  function openSlotModal(existing = null) {
+    const isEdit = Boolean(existing);
+    const d = existing || {
+      slot_label: '',
+      start_time: '09:00:00',
+      end_time: '10:00:00',
+      max_quota: 20,
+      is_break: 0,
+      allow_lab: 1,
+      lab_times: '06:30,07:00,07:30',
+      allow_xray: 1,
+      xray_before_mins: 60,
+      note_template: 'นัดตรวจตามเวลา 09.00 (กรุณามาตรงเวลานัดหมาย)',
+      print_instruction: 'กรุณามาตรงเวลานัดหมาย หากมีนัด X-RAY ให้มาก่อนตรวจ 1 ชม.',
+      active_days: '1,2,3,4,5',
+      is_active: 1,
+    };
+
+    const selectedDays = new Set(splitCsv(d.active_days || '1,2,3,4,5'));
+    const selectedLabTimes = new Set(splitCsv(d.lab_times || ''));
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3 class="card-title">${isEdit ? 'แก้ไข Slot' : 'เพิ่ม Slot แบบ Manual'} (คลินิก ${escapeHtml(currentCln)})</h3>
+          <button class="btn btn-ghost btn-sm" id="sm-close">&times;</button>
+        </div>
+        <div class="modal-body" data-enter-scope>
+          <div class="grid grid-3">
+            <div class="form-group">
+              <label class="form-label">เวลาเริ่ม (24 ชม.)</label>
+              <input id="sm-start" type="text" data-time24 class="form-control font-mono" value="${escapeHtml(String(d.start_time).slice(0, 5))}">
+            </div>
+            <div class="form-group">
+              <label class="form-label">เวลาสิ้นสุด (24 ชม.)</label>
+              <input id="sm-end" type="text" data-time24 class="form-control font-mono" value="${escapeHtml(String(d.end_time).slice(0, 5))}">
+            </div>
+            <div class="form-group">
+              <label class="form-label">โควต้ารับสูงสุด</label>
+              <input id="sm-quota" type="number" class="form-control" value="${Number(d.max_quota)}" min="0">
+            </div>
+          </div>
+
+          <div class="grid grid-2 mt-3">
+            <div class="form-group">
+              <label class="form-label">ชื่อแสดงช่วงเวลา</label>
+              <input id="sm-label" class="form-control" value="${escapeHtml(d.slot_label)}" placeholder="เช่น 09:00 - 10:00">
+            </div>
+            <div class="form-group">
+              <label class="form-label">วันทำการ (คลิกเลือก Tag)</label>
+              <div class="tag-toggle-group" id="sm-days-tags">
+                ${WEEKDAYS.map(w => `
+                  <button type="button" class="tag-toggle ${selectedDays.has(w.id) ? 'active' : ''}" data-day="${w.id}">${w.label}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- LAB Section with Tag Picker + Custom Time Tag Input -->
+          <div style="margin-top:0.85rem; padding:0.75rem; border:1px solid #fde68a; background:#fffdf5; border-radius:10px;">
+            <label class="toggle-switch">
+              <input id="sm-allow-lab" type="checkbox" ${d.allow_lab ? 'checked' : ''}>
+              <span class="toggle-track"></span>
+              <span>เปิดนัดเจาะ LAB ในช่วงเวลานี้</span>
+            </label>
+            <div id="sm-lab-tag-area" class="mt-2 ${d.allow_lab ? '' : 'hidden'}">
+              <div class="form-label mb-2">เลือกเวลาเจาะ LAB (คลิก Tag หรือพิมพ์เวลาเพิ่มแล้วกด Enter):</div>
+              <div class="tag-toggle-group mb-2" id="sm-lab-presets">
+                ${PRESET_LAB_TIMES.map(t => `
+                  <button type="button" class="tag-toggle amber font-mono ${selectedLabTimes.has(t) ? 'active' : ''}" data-preset-time="${t}">${t}</button>
+                `).join('')}
+              </div>
+              <div class="tag-input-box" id="sm-lab-tag-box">
+                <div class="tag-list" id="sm-lab-selected-tags"></div>
+                <input id="sm-lab-custom-input" placeholder="เพิ่มเวลาอื่น เช่น 06:45 + Enter..." data-enter-ignore="1">
+              </div>
+            </div>
+          </div>
+
+          <!-- X-RAY Section -->
+          <div style="margin-top:0.75rem; padding:0.75rem; border:1px solid #c7d2fe; background:#f8f9ff; border-radius:10px;">
+            <div class="flex justify-between items-center gap-3" style="flex-wrap:wrap;">
+              <label class="toggle-switch">
+                <input id="sm-allow-xray" type="checkbox" ${d.allow_xray ? 'checked' : ''}>
+                <span class="toggle-track"></span>
+                <span>เปิดนัด X-RAY ก่อนตรวจ</span>
+              </label>
+              <div class="flex items-center gap-2">
+                <span class="text-sm text-muted">ก่อนเวลาตรวจ (นาที):</span>
+                <input id="sm-xray-mins" type="number" class="form-control" style="width:95px;" value="${Number(d.xray_before_mins ?? 60)}">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group mt-3">
+            <label class="form-label">ข้อความหมายเหตุตั้งต้น (oapp.dscrptn ไม่เกิน 90 อักษร)</label>
+            <input id="sm-note" class="form-control" maxlength="90" value="${escapeHtml(d.note_template || '')}">
+          </div>
+          <div class="form-group mt-2">
+            <label class="form-label">คำแนะนำเพิ่มเติมสำหรับใบนัด A5</label>
+            <textarea id="sm-instr" class="form-control" rows="2">${escapeHtml(d.print_instruction || '')}</textarea>
+          </div>
+          <div class="flex gap-4 mt-3" style="flex-wrap:wrap;">
+            <label class="toggle-switch">
+              <input id="sm-break" type="checkbox" ${d.is_break ? 'checked' : ''}>
+              <span class="toggle-track"></span>
+              <span>เป็นช่วงพักเที่ยง</span>
+            </label>
+            <label class="toggle-switch success">
+              <input id="sm-active" type="checkbox" ${d.is_active ? 'checked' : ''}>
+              <span class="toggle-track"></span>
+              <span>เปิดใช้งาน</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" id="sm-cancel">ยกเลิก</button>
+          <button class="btn btn-primary" id="sm-save">บันทึก Slot</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+    attachEnterFocus(backdrop);
+    attach24hTimeInputs(backdrop);
+
+    // Day tag toggles
+    backdrop.querySelectorAll('#sm-days-tags [data-day]').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.day;
+        if (selectedDays.has(id)) selectedDays.delete(id);
+        else selectedDays.add(id);
+        btn.classList.toggle('active', selectedDays.has(id));
+      };
+    });
+
+    // LAB tag picker + custom input
+    const elAllowLab = backdrop.querySelector('#sm-allow-lab');
+    const elLabArea = backdrop.querySelector('#sm-lab-tag-area');
+    const elLabTagsWrap = backdrop.querySelector('#sm-lab-selected-tags');
+    const elLabCustomInput = backdrop.querySelector('#sm-lab-custom-input');
+
+    function renderSelectedLabTags() {
+      const sorted = [...selectedLabTimes].sort();
+      elLabTagsWrap.innerHTML = sorted.map(t => `
+        <span class="tag-pill tag-amber font-mono">
+          ${escapeHtml(t)}
+          <button type="button" class="tag-rm" data-rm-time="${escapeHtml(t)}">&times;</button>
+        </span>
+      `).join('');
+      elLabTagsWrap.querySelectorAll('[data-rm-time]').forEach(btn => {
+        btn.onclick = () => {
+          selectedLabTimes.delete(btn.dataset.rmTime);
+          renderSelectedLabTags();
+        };
+      });
+      backdrop.querySelectorAll('#sm-lab-presets [data-preset-time]').forEach(btn => {
+        btn.classList.toggle('active', selectedLabTimes.has(btn.dataset.presetTime));
+      });
+    }
+
+    backdrop.querySelectorAll('#sm-lab-presets [data-preset-time]').forEach(btn => {
+      btn.onclick = () => {
+        const t = btn.dataset.presetTime;
+        if (selectedLabTimes.has(t)) selectedLabTimes.delete(t);
+        else selectedLabTimes.add(t);
+        renderSelectedLabTags();
+      };
+    });
+
+    elLabCustomInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        const raw = elLabCustomInput.value.trim().replace('.', ':');
+        const m = raw.match(/^(\d{1,2}):(\d{2})$/);
+        if (m) {
+          const norm = `${m[1].padStart(2, '0')}:${m[2]}`;
+          selectedLabTimes.add(norm);
+          elLabCustomInput.value = '';
+          renderSelectedLabTags();
+        } else if (raw) {
+          showToast('กรุณาระบุเวลาในรูปแบบ HH:MM เช่น 06:45', 'warning');
+        }
+      }
+    });
+
+    elAllowLab.onchange = () => {
+      elLabArea.classList.toggle('hidden', !elAllowLab.checked);
+    };
+    renderSelectedLabTags();
+
+    const close = () => backdrop.remove();
+    backdrop.querySelector('#sm-close').onclick = close;
+    backdrop.querySelector('#sm-cancel').onclick = close;
+    backdrop.querySelector('#sm-save').onclick = async () => {
+      const sTime = normalize24hTime(backdrop.querySelector('#sm-start').value, '09:00');
+      const eTime = normalize24hTime(backdrop.querySelector('#sm-end').value, '10:00');
+      const daysArr = WEEKDAYS.map(w => w.id).filter(id => selectedDays.has(id));
+      const body = {
+        cln: currentCln,
+        start_time: sTime,
+        end_time: eTime,
+        slot_label: backdrop.querySelector('#sm-label').value.trim() || `${sTime} - ${eTime}`,
+        max_quota: Number(backdrop.querySelector('#sm-quota').value || 0),
+        active_days: daysArr.length ? daysArr.join(',') : '1,2,3,4,5',
+        allow_lab: elAllowLab.checked,
+        lab_times: [...selectedLabTimes].sort().join(','),
+        allow_xray: backdrop.querySelector('#sm-allow-xray').checked,
+        xray_before_mins: Number(backdrop.querySelector('#sm-xray-mins').value || 60),
+        note_template: backdrop.querySelector('#sm-note').value.trim(),
+        print_instruction: backdrop.querySelector('#sm-instr').value.trim(),
+        is_break: backdrop.querySelector('#sm-break').checked,
+        is_active: backdrop.querySelector('#sm-active').checked,
+      };
+      try {
+        if (isEdit) {
+          await api(`/api/slots/setup/${d.id}`, { method: 'PUT', body });
+        } else {
+          await api('/api/slots/setup', { method: 'POST', body });
+        }
+        showToast('บันทึกข้อมูล Slot เรียบร้อยแล้ว', 'success');
+        close();
+        loadSlots();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+  }
+
+  elCln.onchange = loadSlots;
+  container.querySelector('#ss-btn-add').onclick = () => openSlotModal(null);
+  container.querySelector('#ss-btn-auto').onclick = async () => {
+    const applyAll = container.querySelector('#ss-apply-all').checked;
+    const daysArr = WEEKDAYS.map(w => w.id).filter(id => autoActiveDays.has(id));
+    const msg = applyAll
+      ? 'ยืนยันคำนวณและแทนที่ตาราง Slot ของทุกคลินิกในระบบ?'
+      : `ยืนยันคำนวณและแทนที่ตาราง Slot ของคลินิก ${currentCln}?`;
+    if (!confirm(msg)) return;
+
+    try {
+      const res = await api('/api/slots/auto-generate', {
+        method: 'POST',
+        body: {
+          cln: currentCln,
+          startTime: normalize24hTime(container.querySelector('#ss-start').value, '09:00'),
+          endTime: normalize24hTime(container.querySelector('#ss-end').value, '14:00'),
+          breakStart: normalize24hTime(container.querySelector('#ss-brk-start').value, '12:00'),
+          breakEnd: normalize24hTime(container.querySelector('#ss-brk-end').value, '13:00'),
+          intervalMins: Number(container.querySelector('#ss-interval').value),
+          maxQuota: Number(container.querySelector('#ss-quota').value),
+          activeDays: daysArr.length ? daysArr.join(',') : '1,2,3,4,5',
+          applyToAllClinics: applyAll,
+        },
+      });
+      showToast(`คำนวณ Slot สำเร็จ ${res.count} ช่วงเวลา (${res.clinicsUpdated} คลินิก)`, 'success');
+      await loadSlots();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  await loadClinics();
+}
