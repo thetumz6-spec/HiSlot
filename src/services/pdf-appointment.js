@@ -319,8 +319,15 @@ export async function generateAppointmentPdfBuffer({
     if (idx > 0) doc.addPage({ margin: 0, size: [PAGE_W, PAGE_H] });
 
     const mainItem = (page.items && page.items[0]) || {};
-    const dateInfo = parseYmdParts(mainItem.fudate) || { dayName: '-', shortDateBE: '-' };
-    const mainTimeStr = mainItem.futime ? intToTimeStr(mainItem.futime) : '-';
+    const fallbackFudate = mainItem.fudate
+      || page.fudate
+      || page.labs?.[0]?.fudate
+      || page.xrays?.[0]?.fudate
+      || page.prcds?.[0]?.fudate;
+    const dateInfo = parseYmdParts(fallbackFudate) || { dayName: '-', shortDateBE: '-' };
+    const mainTimeStr = mainItem.futime
+      ? intToTimeStr(mainItem.futime)
+      : (page.labs?.[0]?.time || page.xrays?.[0]?.time || page.prcds?.[0]?.time || '-');
     const isIpd = Number(patient.an || 0) > 0;
 
     // Crisp white canvas

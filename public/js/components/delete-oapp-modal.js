@@ -1,12 +1,13 @@
 import { api, escapeHtml, formatThaiDate, showToast } from '../api.js';
 
-function getItemTypeMeta(itemType, isSlot) {
-  if (!isSlot) {
+function getItemTypeMeta(itemType, isSlot, isHiSlotPrep = false) {
+  if (!isSlot && !isHiSlotPrep) {
     return { label: 'นัดปกติ (ไม่ใช่ระบบ Slot)', cls: 'badge-warning' };
   }
-  if (itemType === 'LAB') return { label: 'นัด LAB (Slot)', cls: 'badge-warning' };
-  if (itemType === 'XRAY') return { label: 'นัด X-RAY (Slot)', cls: 'badge-indigo' };
-  if (itemType === 'PRCD') return { label: 'นัดหัตถการ (Slot)', cls: 'badge-violet' };
+  const suffix = isSlot ? 'Slot' : 'HiSlot';
+  if (itemType === 'LAB') return { label: `นัด LAB (${suffix})`, cls: 'badge-warning' };
+  if (itemType === 'XRAY') return { label: `นัด X-RAY (${suffix})`, cls: 'badge-indigo' };
+  if (itemType === 'PRCD') return { label: `นัดหัตถการ (${suffix})`, cls: 'badge-violet' };
   return { label: 'นัดคลินิก (Slot)', cls: 'badge-success' };
 }
 
@@ -128,7 +129,7 @@ export function openDeleteOappModal({
         const ap = res.appointment;
         const siblings = res.siblings || [];
         const canDelete = Boolean(res.canDelete);
-        const typeMeta = getItemTypeMeta(ap.itemType, ap.isSlot);
+        const typeMeta = getItemTypeMeta(ap.itemType, ap.isSlot, ap.isHiSlotPrep);
 
         const patientSubParts = [];
         if (ap.sex && ap.sex !== '-') patientSubParts.push(ap.sex);

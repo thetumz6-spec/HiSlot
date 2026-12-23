@@ -147,6 +147,7 @@ export default async function oappRoutes(fastify) {
     const allApptRows = await query(
       `SELECT o.id, o.vn, o.hn, o.cln, o.dct, o.dscrptn,
               DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.futime, o.fuok, o.slot_id,
+              o.comname,
               ss.cln AS slot_cln,
               COALESCE(
                 NULLIF(TRIM(c_exact.dspname), ''),
@@ -204,8 +205,13 @@ export default async function oappRoutes(fastify) {
       upcomingAppointments: allApptRows.map(r => {
         const dctCode = String(r.dct || '').trim();
         const resolvedDct = dctMap.get(dctCode);
+        const itemType = detectItemTypeFromOappCln(r.cln);
+        const isHiSlotPrep = String(r.comname || '').trim() === 'HiSlot-Web' &&
+          (itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD');
         return {
           ...r,
+          itemType,
+          isHiSlotPrep,
           clinicName: String(r.clinic_name || r.cln || '').trim(),
           slotCln: String(r.slot_cln || '').trim(),
           dctName: resolvedDct ? resolvedDct.short : (dctCode || '-'),
@@ -453,6 +459,33 @@ export default async function oappRoutes(fastify) {
         );
         mainId = mainRes.insertId;
         insertedIds.push({ id: mainId, type: 'CLINIC', cln: encodedClinicCln, futime: futimeInt, dscrptn });
+
+        // Auto-link any earlier HiSlot-Web LAB/XRAY/PRCD rows on the same hn+fudate+vn to this slot_id
+        if (slotId) {
+          await conn.query(
+            `UPDATE oapp
+             SET slot_id = ?
+             WHERE hn = ? AND fudate = ? AND vn = ? AND slot_id IS NULL
+               AND comname = 'HiSlot-Web'
+               AND (
+                 LEFT(TRIM(cln), 1) IN ('7','8')
+                 OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
+               )`,
+            [slotId, hn, fudate, vn]
+          );
+        }
+      }
+
+      // Resolve slot_id for LAB/XRAY/PRCD rows (link to selected slotId or existing main slot on same visit+date)
+      let subSlotId = slotId || null;
+      if (!subSlotId && (labItems.length || xrayItems.length || prcdItems.length)) {
+        const [exSlot] = await conn.query(
+          `SELECT slot_id FROM oapp
+           WHERE hn = ? AND fudate = ? AND vn = ? AND slot_id IS NOT NULL AND slot_id > 0
+           ORDER BY id DESC LIMIT 1`,
+          [hn, fudate, vn]
+        );
+        if (exSlot.length) subSlotId = Number(exSlot[0].slot_id);
       }
 
       // 1b. Insert OTHER clinic appointments (Legacy mode: slot_id = NULL)
@@ -516,7 +549,7 @@ export default async function oappRoutes(fastify) {
             rowLabTimeInt,
             rowLabDt,
             appointBy,
-            skipMainClinic ? null : slotId,
+            subSlotId,
           ]
         );
         if (!mainId) mainId = r.insertId;
@@ -549,7 +582,7 @@ export default async function oappRoutes(fastify) {
             rowXrTimeInt,
             rowXrDt,
             appointBy,
-            skipMainClinic ? null : slotId,
+            subSlotId,
           ]
         );
         if (!mainId) mainId = r.insertId;
@@ -582,7 +615,7 @@ export default async function oappRoutes(fastify) {
             rowPrTimeInt,
             rowPrDt,
             appointBy,
-            skipMainClinic ? null : slotId,
+            subSlotId,
           ]
         );
         if (!mainId) mainId = r.insertId;
@@ -706,6 +739,100 @@ export default async function oappRoutes(fastify) {
     };
   });
 
+  async function classifySlipItems(ap, siblingRows) {
+    const allExtra = [];
+    const apCln = String(ap.oapp_cln || '').trim();
+    const apIsLab = apCln.startsWith('7');
+    const apIsXray = apCln.startsWith('8');
+    const apIsPrcd = apCln.length >= 2 && apCln.startsWith('2');
+
+    if (apIsLab || apIsXray || apIsPrcd) {
+      allExtra.push({
+        id: ap.id,
+        cln: apCln,
+        fudate: ap.fudate,
+        futime: ap.futime,
+        dscrptn: ap.dscrptn || '',
+      });
+    }
+
+    for (const r of siblingRows || []) {
+      allExtra.push({
+        id: r.id,
+        cln: String(r.cln || '').trim(),
+        fudate: r.fudate || ap.fudate,
+        futime: r.futime,
+        dscrptn: r.dscrptn || '',
+      });
+    }
+
+    // Resolve missing/code-only LAB & X-RAY descriptions from hi.lab / hi.xray
+    const needLabCodes = [];
+    const needXrayCodes = [];
+    for (const r of allExtra) {
+      const desc = String(r.dscrptn || '').trim();
+      const isMissingOrCode = !desc || desc === r.cln;
+      if (isMissingOrCode && r.cln.startsWith('7') && r.cln.length >= 2) {
+        needLabCodes.push(r.cln.slice(1));
+      } else if (isMissingOrCode && r.cln.startsWith('8') && r.cln.length >= 2) {
+        needXrayCodes.push(r.cln.slice(1));
+      }
+    }
+
+    const labNameMap = new Map();
+    const xrayNameMap = new Map();
+    await Promise.all([
+      needLabCodes.length
+        ? query(
+            `SELECT TRIM(labcode) AS code, TRIM(labname) AS name FROM lab WHERE TRIM(labcode) IN (${needLabCodes.map(() => '?').join(',')})`,
+            [...new Set(needLabCodes)]
+          ).then(rows => rows.forEach(r => { if (r.name) labNameMap.set(r.code, r.name); })).catch(() => {})
+        : Promise.resolve(),
+      needXrayCodes.length
+        ? query(
+            `SELECT TRIM(xrycode) AS code, TRIM(xryname) AS name FROM xray WHERE TRIM(xrycode) IN (${needXrayCodes.map(() => '?').join(',')})`,
+            [...new Set(needXrayCodes)]
+          ).then(rows => rows.forEach(r => { if (r.name) xrayNameMap.set(r.code, r.name); })).catch(() => {})
+        : Promise.resolve(),
+    ]);
+
+    const labs = [];
+    const xrays = [];
+    const prcds = [];
+
+    for (const r of allExtra) {
+      const code = r.cln;
+      const desc = String(r.dscrptn || '').trim();
+      const time = intToTimeStr(r.futime);
+
+      if (code.startsWith('7')) {
+        const subCode = code.length >= 2 ? code.slice(1) : '';
+        const resolvedName = (desc && desc !== code)
+          ? desc
+          : (labNameMap.get(subCode) || (code === '7' || code === '70100' ? 'ตรวจทางห้องปฏิบัติการ (LAB)' : code));
+        labs.push({ code, name: resolvedName, fudate: r.fudate, time });
+      } else if (code.startsWith('8')) {
+        const subCode = code.length >= 2 ? code.slice(1) : '';
+        const resolvedName = (desc && desc !== code)
+          ? desc
+          : (xrayNameMap.get(subCode) || (code === '8' || code === '80100' ? 'ตรวจเอกซเรย์ (X-RAY)' : code));
+        xrays.push({ code, name: resolvedName, fudate: r.fudate, time });
+      } else if (code.length >= 2 && code.startsWith('2')) {
+        prcds.push({ code, name: desc || code, fudate: r.fudate, time });
+      }
+    }
+
+    return {
+      apIsLab,
+      apIsXray,
+      apIsPrcd,
+      apIsClinic: !apIsLab && !apIsXray && !apIsPrcd,
+      labs,
+      xrays,
+      prcds,
+    };
+  }
+
   // Fetch full A5 Print Slip payload for an appointment ID
   fastify.get('/api/oapp/print/:id', async (request, reply) => {
     const id = Number(request.params.id);
@@ -739,34 +866,34 @@ export default async function oappRoutes(fastify) {
         [ap.oapp_cln, ap.oapp_cln]
       ),
       query(
-        `SELECT id, cln, futime, dscrptn
+        `SELECT id, TRIM(cln) AS cln, DATE_FORMAT(fudate,'%Y-%m-%d') AS fudate, futime, dscrptn
          FROM oapp
          WHERE hn = ? AND fudate = ? AND id != ?
-           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')
+           AND (
+             LEFT(TRIM(cln), 1) IN ('7','8')
+             OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
+           )
          ORDER BY cln ASC`,
         [ap.hn, ap.fudate, ap.id]
       ),
     ]);
 
+    const { apIsLab, apIsXray, labs, xrays, prcds } = await classifySlipItems(ap, siblingRows);
+
     // Fallback clinic name from hi.cln if not in slot_clinic
     let clinicName = clinicRows[0]?.clinic_name || '';
     if (!clinicName) {
       const c2 = await query('SELECT dspname, namecln FROM cln WHERE BINARY cln = ? LIMIT 1', [ap.oapp_cln]);
-      clinicName = c2[0]?.dspname || c2[0]?.namecln || ap.oapp_cln;
+      clinicName = (c2[0]?.dspname || c2[0]?.namecln || '').trim();
+    }
+    if (!clinicName) {
+      if (apIsLab) clinicName = 'คลินิกชันสูตร / ห้องปฏิบัติการ (LAB)';
+      else if (apIsXray) clinicName = 'คลินิกเอกซเรย์ / รังสีวิทยา (X-RAY)';
+      else clinicName = ap.oapp_cln;
     }
 
     const dctInfo = await resolveDctFullInfo(ap.dct);
     const slot = slotRows[0] || null;
-
-    const labs = siblingRows
-      .filter(r => String(r.cln).startsWith('7'))
-      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, time: intToTimeStr(r.futime) }));
-    const xrays = siblingRows
-      .filter(r => String(r.cln).startsWith('8'))
-      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, time: intToTimeStr(r.futime) }));
-    const prcds = siblingRows
-      .filter(r => String(r.cln).startsWith('2'))
-      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, time: intToTimeStr(r.futime) }));
 
     return {
       hospital: hospRows[0] || { hi_hsp_nm: 'โรงพยาบาล', addr: '', tel: '' },
@@ -838,10 +965,13 @@ export default async function oappRoutes(fastify) {
         [ap.oapp_cln, ap.oapp_cln]
       ),
       query(
-        `SELECT id, cln, DATE_FORMAT(fudate,'%Y-%m-%d') AS fudate, futime, dscrptn
+        `SELECT id, TRIM(cln) AS cln, DATE_FORMAT(fudate,'%Y-%m-%d') AS fudate, futime, dscrptn
          FROM oapp
          WHERE hn = ? AND fudate = ? AND id != ?
-           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')
+           AND (
+             LEFT(TRIM(cln), 1) IN ('7','8')
+             OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
+           )
          ORDER BY cln ASC`,
         [ap.hn, ap.fudate, ap.id]
       ),
@@ -850,24 +980,30 @@ export default async function oappRoutes(fastify) {
         : Promise.resolve([]),
     ]);
 
+    const { apIsClinic, apIsLab, apIsXray, labs, xrays, prcds } = await classifySlipItems(ap, siblingRows);
+
     let clinicName = clinicRows[0]?.clinic_name || '';
     if (!clinicName) {
       const c2 = await query('SELECT dspname, namecln FROM cln WHERE BINARY cln = ? LIMIT 1', [ap.oapp_cln]);
-      clinicName = (c2[0]?.dspname || c2[0]?.namecln || ap.oapp_cln || '').trim();
+      clinicName = (c2[0]?.dspname || c2[0]?.namecln || '').trim();
+    }
+    if (!clinicName) {
+      if (apIsLab) clinicName = 'คลินิกชันสูตร / ห้องปฏิบัติการ (LAB)';
+      else if (apIsXray) clinicName = 'คลินิกเอกซเรย์ / รังสีวิทยา (X-RAY)';
+      else clinicName = String(ap.oapp_cln || '').trim();
     }
 
     const dctInfo = await resolveDctFullInfo(ap.dct);
     const slot = slotRows[0] || null;
 
-    const labs = siblingRows
-      .filter(r => String(r.cln).startsWith('7'))
-      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, fudate: r.fudate, time: intToTimeStr(r.futime) }));
-    const xrays = siblingRows
-      .filter(r => String(r.cln).startsWith('8'))
-      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, fudate: r.fudate, time: intToTimeStr(r.futime) }));
-    const prcds = siblingRows
-      .filter(r => String(r.cln).startsWith('2'))
-      .map(r => ({ code: r.cln, name: r.dscrptn || r.cln, fudate: r.fudate, time: intToTimeStr(r.futime) }));
+    const clinicItems = apIsClinic
+      ? [{
+          fudate: ap.fudate,
+          futime: Number(ap.futime || 0),
+          clinicName,
+          dscrptn: ap.dscrptn || '',
+        }]
+      : [];
 
     const pdfBuf = await generateAppointmentPdfBuffer({
       hospital: hospRows[0] || {},
@@ -882,18 +1018,14 @@ export default async function oappRoutes(fastify) {
       },
       pages: [{
         clinicName,
+        fudate: ap.fudate,
         isSlot: Boolean(ap.slot_id && Number(ap.slot_id) > 0),
         slotLabel: slot?.slot_label || '',
         noteTemplate: slot?.note_template || '',
         doctorName: dctInfo.doctorName,
         recorderName: dctInfo.recorderName,
         printInstruction: slot?.print_instruction || '',
-        items: [{
-          fudate: ap.fudate,
-          futime: Number(ap.futime || 0),
-          clinicName,
-          dscrptn: ap.dscrptn || '',
-        }],
+        items: clinicItems,
         labs,
         xrays,
         prcds,
@@ -1058,7 +1190,7 @@ export default async function oappRoutes(fastify) {
       `SELECT o.id, o.hn, o.vn, o.cln, o.dct, o.dscrptn, o.futime, o.fuok,
               DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate,
               (o.fudate < CURDATE()) AS is_past_date,
-              o.slot_id,
+              o.slot_id, o.comname,
               ss.cln AS slot_cln, ss.slot_label,
               p.pname, p.fname, p.lname, DATE_FORMAT(p.brthdate,'%Y-%m-%d') AS brthdate,
               p.male, p.pttype, pt2.namepttype,
@@ -1089,15 +1221,17 @@ export default async function oappRoutes(fastify) {
 
     const isSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
     const itemType = detectItemTypeFromOappCln(cur.cln);
-    let canDelete = isSlot;
-    let blockReason = isSlot ? '' : 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)';
-    let blockCode = isSlot ? '' : 'FORBIDDEN_NON_SLOT';
+    const isHiSlotPrep = String(cur.comname || '').trim() === 'HiSlot-Web' &&
+      (itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD');
+    let canDelete = isSlot || isHiSlotPrep;
+    let blockReason = canDelete ? '' : 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)';
+    let blockCode = canDelete ? '' : 'FORBIDDEN_NON_SLOT';
 
     if (canDelete && scopeCln) {
       const allowedCodes = getOappMatchCodesForClinic(scopeCln);
       const curCln = String(cur.cln || '').trim();
       const slotCln = String(cur.slot_cln || '').trim();
-      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln;
+      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isHiSlotPrep && !slotCln);
       if (!belongsToClinic) {
         canDelete = false;
         blockReason = 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น';
@@ -1109,15 +1243,21 @@ export default async function oappRoutes(fastify) {
     const dctMap = await resolveDctNameMap(dctCode ? [dctCode] : []);
     const resolvedDct = dctMap.get(dctCode);
 
-    // Fetch sibling Slot LAB/XRAY/PRCD rows attached to this main clinic Slot appointment
+    // Fetch sibling Slot / HiSlot-Web LAB/XRAY/PRCD rows attached to this main clinic Slot appointment
     let siblings = [];
     if (isSlot && itemType === 'CLINIC') {
       const sibRows = await query(
         `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id
          FROM oapp o
          WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
-           AND o.slot_id IS NOT NULL AND o.slot_id > 0
-           AND LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
+           AND (
+             (o.slot_id IS NOT NULL AND o.slot_id > 0)
+             OR o.comname = 'HiSlot-Web'
+           )
+           AND (
+             LEFT(TRIM(o.cln), 1) IN ('7','8')
+             OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+           )
          ORDER BY o.cln ASC, o.id ASC`,
         [cur.hn, cur.fudate, cur.vn, cur.id]
       );
@@ -1147,6 +1287,7 @@ export default async function oappRoutes(fastify) {
         slotCln: String(cur.slot_cln || '').trim(),
         slotLabel: cur.slot_label || (intToTimeStr(cur.futime) || '-'),
         isSlot,
+        isHiSlotPrep,
         fudate: cur.fudate,
         isPastDate: Number(cur.is_past_date) === 1,
         futime: Number(cur.futime || 0),
@@ -1177,7 +1318,7 @@ export default async function oappRoutes(fastify) {
 
     const existingRows = await query(
       `SELECT o.id, o.hn, o.vn, o.cln, o.dct, o.dscrptn, o.futime, o.fuok,
-              DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.slot_id,
+              DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.slot_id, o.comname,
               ss.cln AS slot_cln, ss.slot_label
        FROM oapp o
        LEFT JOIN slot_setup ss ON ss.id = o.slot_id
@@ -1187,8 +1328,13 @@ export default async function oappRoutes(fastify) {
     if (!existingRows.length) return reply.code(404).send({ error: 'ไม่พบรายการนัด' });
     const cur = existingRows[0];
 
-    // Enforce Rule 1: Allow deleting ONLY Slot-managed appointments (slot_id > 0)
-    if (!cur.slot_id || Number(cur.slot_id) <= 0) {
+    const curItemType = detectItemTypeFromOappCln(cur.cln);
+    const isCurSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
+    const isCurHiSlotPrep = String(cur.comname || '').trim() === 'HiSlot-Web' &&
+      (curItemType === 'LAB' || curItemType === 'XRAY' || curItemType === 'PRCD');
+
+    // Enforce Rule 1: Allow deleting ONLY Slot-managed appointments (or HiSlot-Web LAB/XRAY/PRCD prep rows)
+    if (!isCurSlot && !isCurHiSlotPrep) {
       return reply.code(403).send({
         error: 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)',
         code: 'FORBIDDEN_NON_SLOT',
@@ -1200,7 +1346,7 @@ export default async function oappRoutes(fastify) {
       const allowedCodes = getOappMatchCodesForClinic(scopeCln);
       const curCln = String(cur.cln || '').trim();
       const slotCln = String(cur.slot_cln || '').trim();
-      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln;
+      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isCurHiSlotPrep && !slotCln);
       if (!belongsToClinic) {
         return reply.code(403).send({
           error: 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น',
@@ -1209,9 +1355,9 @@ export default async function oappRoutes(fastify) {
       }
     }
 
-    // Capture sibling Slot rows BEFORE deletion so we can audit-log each one
+    // Capture sibling Slot / HiSlot-Web LAB/XRAY/PRCD rows BEFORE deletion so we can audit-log each one
     let siblingList = [];
-    if (deleteSiblings) {
+    if (deleteSiblings && curItemType === 'CLINIC') {
       siblingList = await query(
         `SELECT o.id, o.hn, o.vn, o.cln, o.dct, o.dscrptn, o.futime, o.fuok,
                 DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.slot_id,
@@ -1219,8 +1365,14 @@ export default async function oappRoutes(fastify) {
          FROM oapp o
          LEFT JOIN slot_setup ss ON ss.id = o.slot_id
          WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
-           AND o.slot_id IS NOT NULL AND o.slot_id > 0
-           AND LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')`,
+           AND (
+             (o.slot_id IS NOT NULL AND o.slot_id > 0)
+             OR o.comname = 'HiSlot-Web'
+           )
+           AND (
+             LEFT(TRIM(o.cln), 1) IN ('7','8')
+             OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+           )`,
         [cur.hn, cur.fudate, cur.vn, id]
       );
     }

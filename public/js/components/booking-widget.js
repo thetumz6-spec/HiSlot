@@ -2369,7 +2369,7 @@ export async function mountBookingWidget(container, options = {}) {
           oappId: delId,
           scopeCln: lockCln ? elCln.value : '',
           actorDct: actor,
-          defaultDeleteSiblings: false,
+          defaultDeleteSiblings: true,
         });
         if (res?.deleted) {
           if (state.patient?.hn) {
@@ -2937,12 +2937,14 @@ export async function mountBookingWidget(container, options = {}) {
             const d = c.getRow().getData();
             const isPast = isPastAppointmentDate(d.fudate);
             const isSlotRow = Boolean(d.slot_id && Number(d.slot_id) > 0);
+            const isHiSlotPrep = Boolean(d.isHiSlotPrep);
             const belongsToGetCln = !lockCln || (
               String(d.cln || '').trim() === elCln.value ||
               String(d.cln || '').trim() === encodeClinicPreview(elCln.value) ||
-              (d.slotCln && String(d.slotCln).trim() === elCln.value)
+              (d.slotCln && String(d.slotCln).trim() === elCln.value) ||
+              (isHiSlotPrep && !d.slotCln)
             );
-            const canDel = isSlotRow && belongsToGetCln;
+            const canDel = (isSlotRow || isHiSlotPrep) && belongsToGetCln;
             if (isPast && !canDel) {
               return '<span class="text-muted text-sm" title="เลยวันนัดแล้ว ไม่สามารถพิมพ์ใบนัดได้">-</span>';
             }
@@ -2980,14 +2982,16 @@ export async function mountBookingWidget(container, options = {}) {
               openA5PrintModal(rowData.id, false);
             } else if (act === 'del') {
               const isSlotRow = Boolean(rowData.slot_id && Number(rowData.slot_id) > 0);
-              if (!isSlotRow) {
+              const isHiSlotPrep = Boolean(rowData.isHiSlotPrep);
+              if (!isSlotRow && !isHiSlotPrep) {
                 showToast('ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น', 'warning');
                 return;
               }
               const belongsToGetCln = !lockCln || (
                 String(rowData.cln || '').trim() === elCln.value ||
                 String(rowData.cln || '').trim() === encodeClinicPreview(elCln.value) ||
-                (rowData.slotCln && String(rowData.slotCln).trim() === elCln.value)
+                (rowData.slotCln && String(rowData.slotCln).trim() === elCln.value) ||
+                (isHiSlotPrep && !rowData.slotCln)
               );
               if (!belongsToGetCln) {
                 showToast('ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่เปิดใช้งานเท่านั้น', 'warning');
@@ -2998,7 +3002,7 @@ export async function mountBookingWidget(container, options = {}) {
                 oappId: rowData.id,
                 scopeCln: lockCln ? elCln.value : '',
                 actorDct: actor,
-                defaultDeleteSiblings: false,
+                defaultDeleteSiblings: true,
               });
               if (res?.deleted) {
                 await lookupPatient(state.patient.hn, elVn.value, lockCln ? initialCln : elCln.value);
