@@ -211,8 +211,8 @@ export async function mountBookingWidget(container, options = {}) {
     labRoutinesCache: null,
     userEditedDesc: false,
     upcomingTable: null,
-    upcomingScope: 'clinic', // 'all' | 'clinic'
-    upcomingTimeRange: 'upcoming', // 'upcoming' | 'past3m'
+    upcomingScope: 'all', // 'all' | 'clinic'
+    upcomingTimeRange: 'past3m', // 'upcoming' | 'past3m'
     mockDayData: isAdmin && new URLSearchParams(window.location.search).get('mock') === '1',
     selectedBasketKey: null, // 'main' | String(uid)
   };
@@ -376,22 +376,22 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="cockpit-panel-toolbar">
                   <div class="upcoming-filter-bar">
                     <div class="upcoming-scope-radios" id="bw-upcoming-scope-group" role="radiogroup" aria-label="กรองคลินิก">
-                      <label class="upcoming-radio-opt">
-                        <input type="radio" name="bw-upcoming-scope" value="all">
+                      <label class="upcoming-radio-opt active">
+                        <input type="radio" name="bw-upcoming-scope" value="all" checked>
                         <span id="bw-upcoming-lbl-all">นัดทั้งหมด</span>
                       </label>
-                      <label class="upcoming-radio-opt active">
-                        <input type="radio" name="bw-upcoming-scope" value="clinic" checked>
+                      <label class="upcoming-radio-opt">
+                        <input type="radio" name="bw-upcoming-scope" value="clinic">
                         <span id="bw-upcoming-lbl-clinic">นัดคลินิกนี้</span>
                       </label>
                     </div>
                     <div class="upcoming-time-checks" id="bw-upcoming-time-group" role="group" aria-label="ช่วงเวลารายการนัด">
-                      <label class="upcoming-chk-opt active" title="แสดงเฉพาะรายการนัดที่ยังไม่มาถึง (ตั้งแต่วันนี้เป็นต้นไป)">
-                        <input type="checkbox" name="bw-upcoming-time" value="upcoming" checked>
+                      <label class="upcoming-chk-opt" title="แสดงเฉพาะรายการนัดที่ยังไม่มาถึง (ตั้งแต่วันนี้เป็นต้นไป)">
+                        <input type="checkbox" name="bw-upcoming-time" value="upcoming">
                         <span id="bw-time-lbl-upcoming">นัดที่ยังไม่มาถึง</span>
                       </label>
-                      <label class="upcoming-chk-opt" title="แสดงรายการนัดที่ยังไม่มาถึง ร่วมกับนัดที่ผ่านมาแล้วภายใน 3 เดือนย้อนหลัง">
-                        <input type="checkbox" name="bw-upcoming-time" value="past3m">
+                      <label class="upcoming-chk-opt active" title="แสดงรายการนัดที่ยังไม่มาถึง ร่วมกับนัดที่ผ่านมาแล้วภายใน 3 เดือนย้อนหลัง">
+                        <input type="checkbox" name="bw-upcoming-time" value="past3m" checked>
                         <span id="bw-time-lbl-past3m">รวมผ่านมา 3 เดือนย้อนหลัง</span>
                       </label>
                     </div>
