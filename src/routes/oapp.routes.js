@@ -1530,7 +1530,7 @@ export default async function oappRoutes(fastify) {
       const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isHiSlotPrep && isSubPrep && !slotCln);
       if (!belongsToClinic) {
         canDelete = false;
-        blockReason = 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น';
+        blockReason = 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ ลบได้เฉพาะคลินิกตัวเองที่เลือกครั้งแรกเท่านั้น';
         blockCode = 'FORBIDDEN_OTHER_CLINIC';
       }
     }
@@ -1663,7 +1663,7 @@ export default async function oappRoutes(fastify) {
       const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isCurHiSlotPrep && isSubPrep && !slotCln);
       if (!belongsToClinic) {
         return reply.code(403).send({
-          error: 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น',
+          error: 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ ลบได้เฉพาะคลินิกตัวเองที่เลือกครั้งแรกเท่านั้น',
           code: 'FORBIDDEN_OTHER_CLINIC',
         });
       }

@@ -185,6 +185,7 @@ export async function mountBookingWidget(container, options = {}) {
     patientAllAppointments: [], // upcoming + past 3 months
     visit: null,
     selectedCln: '',
+    initialOwnCln: '',
     resolvedClinicLabel: initialCln || '',
     resolvedDctText: initialDct || '',
     selectedDate: '',
@@ -678,7 +679,7 @@ export async function mountBookingWidget(container, options = {}) {
 
     monthsEl.innerHTML = htmlParts.join('');
     monthsEl.querySelectorAll('[data-cal-date]').forEach(btn => {
-      btn.onclick = () => selectAppointmentDate(btn.dataset.calDate, false);
+      btn.onclick = () => selectAppointmentDate(btn.dataset.calDate, false, { promptIfExisting: true });
     });
   }
 
@@ -699,7 +700,7 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
-  async function selectAppointmentDate(ymd, scrollCal = true) {
+  async function selectAppointmentDate(ymd, scrollCal = true, { promptIfExisting = false } = {}) {
     if (!ymd) return;
     // Block selecting weekends or holidays (e.g. if typed manually in date input)
     const dtCheck = new Date(`${ymd}T00:00:00`);
@@ -733,6 +734,9 @@ export async function mountBookingWidget(container, options = {}) {
       }
     }
     await loadAvailability();
+    if (promptIfExisting && state.patient && getPatientAppointmentsOnDate(ymd).length > 0) {
+      openDayExistingAppointmentsModal(ymd);
+    }
   }
 
   root.querySelector('#cal12-prev').onclick = () => {
@@ -833,6 +837,9 @@ export async function mountBookingWidget(container, options = {}) {
     const labelText = match ? `${match.cln} - ${match.clinic_name}` : clnCode;
     elCln.value = resolvedCode;
     state.selectedCln = resolvedCode;
+    if (!state.initialOwnCln && resolvedCode) {
+      state.initialOwnCln = resolvedCode;
+    }
     state.resolvedClinicLabel = labelText;
 
     if (persist && !lockCln && resolvedCode) {
@@ -2624,7 +2631,7 @@ export async function mountBookingWidget(container, options = {}) {
                         </svg>
                       </button>
                     ` : ''}
-                    ${isSlotRow ? `
+                    ${isSlotRow && (!getOwnClinicCode() || elCln.value === getOwnClinicCode()) ? `
                       <button type="button" class="btn-icon-del" data-del-day-id="${p.id}" data-del-slot-id="${p.slot_id}" title="ลบนัด Slot" aria-label="ลบนัด Slot">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                           <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -2686,10 +2693,15 @@ export async function mountBookingWidget(container, options = {}) {
           showToast('ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น', 'warning');
           return;
         }
+        const ownCln = getOwnClinicCode();
+        if (ownCln && elCln.value !== ownCln) {
+          showToast('ไม่สามารถลบรายการนัดของคลินิกอื่นได้ ลบได้เฉพาะคลินิกตัวเองที่เลือกครั้งแรกเท่านั้น', 'warning');
+          return;
+        }
         const actor = initialDct || currentUser?.dct || '';
         const res = await openDeleteOappModal({
           oappId: delId,
-          scopeCln: lockCln ? elCln.value : '',
+          scopeCln: ownCln,
           actorDct: actor,
           defaultDeleteSiblings: true,
         });
@@ -3070,6 +3082,289 @@ export async function mountBookingWidget(container, options = {}) {
     document.body.appendChild(backdrop);
   }
 
+  function getOwnClinicCode() {
+    return String(state.initialOwnCln || elCln.value || '').trim();
+  }
+
+  function getOwnClinicDisplayLabel() {
+    const code = getOwnClinicCode();
+    if (!code) return '-';
+    const match = state.clinics.find(c => c.cln === code || c.oapp_cln_code === code);
+    if (match) return `${match.cln} - ${match.clinic_name}`;
+    return state.resolvedClinicLabel || code;
+  }
+
+  function isRowInOwnClinic(row) {
+    const ownCln = getOwnClinicCode();
+    if (!ownCln) return false;
+    const rowCln = String(row.cln || '').trim();
+    const rowSlotCln = String(row.slotCln || row.slot_cln || '').trim();
+    const isHiSlotPrep = Boolean(row.isHiSlotPrep);
+    const rawItemType = String(row.itemType || '').toUpperCase();
+    const isSubPrep =
+      rawItemType === 'LAB' ||
+      rawItemType === 'XRAY' ||
+      rawItemType === 'PRCD' ||
+      (rowCln.length >= 2 && (rowCln.startsWith('7') || rowCln.startsWith('8') || rowCln.startsWith('2')));
+    return (
+      rowCln === ownCln ||
+      rowCln === encodeClinicPreview(ownCln) ||
+      (rowSlotCln && rowSlotCln === ownCln) ||
+      (isHiSlotPrep && isSubPrep && !rowSlotCln)
+    );
+  }
+
+  function getPatientAppointmentsOnDate(dateStr) {
+    const target = String(dateStr || '').slice(0, 10);
+    if (!target) return [];
+    const source = (state.patientAllAppointments && state.patientAllAppointments.length)
+      ? state.patientAllAppointments
+      : (state.patientAppointments || []);
+    return source
+      .filter(a => String(a.fudate || '').slice(0, 10) === target)
+      .sort((a, b) => {
+        const ta = Number(a.futime || 0);
+        const tb = Number(b.futime || 0);
+        if (ta !== tb) return ta - tb;
+        return Number(a.id || 0) - Number(b.id || 0);
+      });
+  }
+
+  function openDayExistingAppointmentsModal(dateStr) {
+    const targetDate = String(dateStr || '').slice(0, 10);
+    if (!targetDate || !state.patient) return;
+    const initialRows = getPatientAppointmentsOnDate(targetDate);
+    if (!initialRows.length) return;
+
+    document.querySelectorAll('#bw-day-existing-modal').forEach(el => el.remove());
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'bw-day-existing-modal';
+    backdrop.className = 'modal-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'bw-day-exist-title');
+
+    let isClosed = false;
+    const close = () => {
+      if (isClosed) return;
+      isClosed = true;
+      document.removeEventListener('keydown', onEsc);
+      backdrop.remove();
+    };
+    const onEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      const allBackdrops = document.querySelectorAll('.modal-backdrop');
+      if (allBackdrops.length && allBackdrops[allBackdrops.length - 1] !== backdrop) return;
+      close();
+    };
+    document.addEventListener('keydown', onEsc);
+    backdrop.onclick = (e) => { if (e.target === backdrop) close(); };
+
+    const getRowClinicTagHtml = (r, isOwn) => {
+      const rawCln = String(r.cln || '').trim();
+      const itemType = String(r.itemType || '').toUpperCase();
+      if (itemType === 'LAB' || (rawCln.length >= 2 && rawCln.startsWith('7'))) {
+        return `<span class="badge badge-warning" style="font-size:0.7rem;">LAB</span>${isOwn ? ' <span class="badge badge-success" style="font-size:0.7rem;">คลินิกตัวเอง</span>' : ''}`;
+      }
+      if (itemType === 'XRAY' || (rawCln.length >= 2 && rawCln.startsWith('8'))) {
+        return `<span class="badge badge-indigo" style="font-size:0.7rem;">X-RAY</span>${isOwn ? ' <span class="badge badge-success" style="font-size:0.7rem;">คลินิกตัวเอง</span>' : ''}`;
+      }
+      if (itemType === 'PRCD' || (rawCln.length >= 2 && rawCln.startsWith('2'))) {
+        return `<span class="badge badge-violet" style="font-size:0.7rem;">หัตถการ</span>${isOwn ? ' <span class="badge badge-success" style="font-size:0.7rem;">คลินิกตัวเอง</span>' : ''}`;
+      }
+      return isOwn
+        ? '<span class="badge badge-success" style="font-size:0.7rem;">คลินิกตัวเอง</span>'
+        : '<span class="badge badge-neutral" style="font-size:0.7rem;">คลินิกอื่น</span>';
+    };
+
+    const getRowStatusHtml = (r) => {
+      const cls = getAppointmentRowClass(r);
+      if (Number(r.fuok) === 1) return '<span class="badge badge-neutral">มาตามนัด</span>';
+      if (cls === 'appt-row-overdue') return '<span class="badge badge-danger">ไม่มาตามนัด</span>';
+      if (Number(r.slot_id || 0) > 0) return '<span class="badge badge-success">นัด Slot</span>';
+      return '<span class="badge badge-warning">นัดปกติ</span>';
+    };
+
+    const renderContent = () => {
+      if (isClosed) return;
+      const rows = getPatientAppointmentsOnDate(targetDate);
+      if (!rows.length) {
+        close();
+        return;
+      }
+      const ownLabel = getOwnClinicDisplayLabel();
+      const ownCode = getOwnClinicCode();
+      const isPast = isPastAppointmentDate(targetDate);
+
+      backdrop.innerHTML = `
+        <div class="modal-box wide" style="max-width:920px; width:96%;">
+          <div class="modal-header" style="background:linear-gradient(90deg,#fffbeb,#f8fafc); border-bottom:1px solid #fde68a;">
+            <div>
+              <h3 id="bw-day-exist-title" class="card-title" style="margin:0; color:#92400e;">
+                ผู้ป่วยมีนัดในวันที่ ${escapeHtml(formatThaiDate(targetDate, true))} อยู่แล้ว (${rows.length} รายการ)
+              </h3>
+              <div class="text-sm text-muted" style="margin-top:0.2rem;">
+                <span class="font-mono" style="font-weight:700; color:#0f172a;">HN ${escapeHtml(state.patient.hn)}</span>
+                ${escapeHtml(state.patient.fullName)} — เลือกจัดการ ย้ายนัด พิมพ์ใบนัด ลบนัด หรือปิดหน้าต่าง
+              </div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="bw-day-exist-close" aria-label="ปิด">&times;</button>
+          </div>
+          <div class="modal-body" style="padding:0.9rem 1.1rem; max-height:68vh; overflow:auto;">
+            <div class="alert alert-info" style="margin-bottom:0.75rem; padding:0.5rem 0.75rem; font-size:0.84rem; display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+              <span>
+                <strong>คลินิกตัวเอง (ที่เลือกครั้งแรก):</strong>
+                <span class="font-mono" style="font-weight:700;">${escapeHtml(ownLabel)}</span>
+              </span>
+              <span class="text-sm">ลบนัดได้เฉพาะรายการของคลินิกตัวเองที่เป็นระบบ Slot / HiSlot เท่านั้น</span>
+            </div>
+            <div style="border:1px solid var(--border); border-radius:8px; overflow-x:auto;">
+              <table class="day-patients-table">
+                <thead>
+                  <tr>
+                    <th class="col-fit" style="text-align:center;">เวลา</th>
+                    <th class="col-fit">คลินิก / รายการ</th>
+                    <th>หมายเหตุ / รายละเอียด</th>
+                    <th class="col-fit">ผู้นัด</th>
+                    <th class="col-fit" style="text-align:center;">สถานะ</th>
+                    <th class="col-fit" style="text-align:center;">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map(r => {
+                    const rowCls = getAppointmentRowClass(r);
+                    const isSlotRow = Boolean(r.slot_id && Number(r.slot_id) > 0);
+                    const isHiSlotPrep = Boolean(r.isHiSlotPrep);
+                    const isOwn = isRowInOwnClinic(r);
+                    const rawClnStr = String(r.cln || '').trim();
+                    const isSubOrder = rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2'));
+                    const canMove = !isPast && isSlotRow && !isSubOrder && (!lockCln || isOwn);
+                    const canDel = (isSlotRow || isHiSlotPrep) && isOwn;
+                    const noDelTip = !isOwn
+                      ? `ลบได้เฉพาะคลินิกตัวเอง (${ownCode || '-'}) ที่เลือกครั้งแรกเท่านั้น`
+                      : 'ลบได้เฉพาะรายการนัดที่สร้างจากระบบ Slot / HiSlot เท่านั้น';
+
+                    return `
+                      <tr class="${rowCls}" data-dex-id="${r.id}">
+                        <td class="col-fit font-mono" style="text-align:center;"><strong>${escapeHtml(r.futimeText || '-')}</strong></td>
+                        <td class="col-fit">
+                          <div style="display:flex; align-items:center; gap:0.3rem; flex-wrap:wrap;">
+                            <strong>${escapeHtml(r.clinicName || r.cln)}</strong>
+                            <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(r.cln)})</span>
+                            ${getRowClinicTagHtml(r, isOwn)}
+                          </div>
+                        </td>
+                        <td>${escapeHtml(r.dscrptn || '-')}</td>
+                        <td class="col-fit" title="${escapeHtml(r.dctFullTitle || r.dct || '')}">${escapeHtml(r.dctName || r.dct || '-')}</td>
+                        <td class="col-fit" style="text-align:center;">${getRowStatusHtml(r)}</td>
+                        <td class="col-fit" style="text-align:center;">
+                          <div class="action-icon-group">
+                            ${!isPast ? `
+                              <button type="button" class="btn-icon-print" data-dex-act="print" data-dex-row-id="${r.id}" title="ดู / พิมพ์ใบนัด PDF" aria-label="พิมพ์ใบนัด">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                  <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                                  <rect x="6" y="14" width="12" height="8"></rect>
+                                </svg>
+                              </button>
+                            ` : ''}
+                            ${canMove ? `
+                              <button type="button" class="btn-icon-move" data-dex-act="move" data-dex-row-id="${r.id}" title="จัดการ / ย้ายนัด / LAB" aria-label="จัดการนัด">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                                  <path d="M9 16l2 2 4-4"></path>
+                                </svg>
+                              </button>
+                            ` : ''}
+                            ${canDel ? `
+                              <button type="button" class="btn-icon-del" data-dex-act="del" data-dex-row-id="${r.id}" title="ลบนัด (คลินิกตัวเอง)" aria-label="ลบนัด">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                              </button>
+                            ` : `
+                              <span class="badge badge-neutral" style="font-size:0.68rem; opacity:0.75; cursor:not-allowed;" title="${escapeHtml(noDelTip)}">${isOwn ? 'นัด HIS' : 'ลบไม่ได้'}</span>
+                            `}
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-footer" style="justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+            <span class="text-sm text-muted">หากต้องการลงนัดเพิ่มเติมหรือดูตาราง Slot ต่อ กดปุ่ม "ปิดหน้าต่าง"</span>
+            <button type="button" class="btn btn-primary" id="bw-day-exist-ok">ปิดหน้าต่าง</button>
+          </div>
+        </div>
+      `;
+
+      backdrop.querySelector('#bw-day-exist-close').onclick = close;
+      backdrop.querySelector('#bw-day-exist-ok').onclick = close;
+
+      backdrop.querySelectorAll('[data-dex-act]').forEach(btn => {
+        btn.onclick = async (e) => {
+          e.stopPropagation();
+          const act = btn.dataset.dexAct;
+          const rowId = Number(btn.dataset.dexRowId);
+          const rowObj = rows.find(x => Number(x.id) === rowId);
+          if (!rowObj) return;
+
+          if (act === 'print') {
+            openA5PrintModal(rowId, false);
+            return;
+          }
+          if (act === 'move') {
+            const actor = initialDct || currentUser?.dct || '';
+            const res = await openRescheduleOappModal({
+              oappId: rowId,
+              clinics: state.clinics,
+              scopeCln: lockCln ? getOwnClinicCode() : '',
+              actorDct: actor,
+            });
+            if (res?.rescheduled) {
+              await syncViewAfterReschedule(res);
+              if (res.printAfter && res.id) openA5PrintModal(res.id, false);
+              if (res.newDate && res.newDate !== targetDate) {
+                close();
+              } else {
+                renderContent();
+              }
+            }
+            return;
+          }
+          if (act === 'del') {
+            if (!isRowInOwnClinic(rowObj)) {
+              showToast('ไม่สามารถลบรายการนัดของคลินิกอื่นได้ ลบได้เฉพาะคลินิกตัวเองที่เลือกครั้งแรกเท่านั้น', 'warning');
+              return;
+            }
+            const actor = initialDct || currentUser?.dct || '';
+            const res = await openDeleteOappModal({
+              oappId: rowId,
+              scopeCln: getOwnClinicCode(),
+              actorDct: actor,
+              defaultDeleteSiblings: true,
+            });
+            if (res?.deleted) {
+              await lookupPatient(state.patient.hn, elVn.value, lockCln ? initialCln : elCln.value);
+              renderContent();
+            }
+          }
+        };
+      });
+    };
+
+    renderContent();
+    document.body.appendChild(backdrop);
+  }
+
   function getPatientDateConflicts(dateStr) {
     const target = String(dateStr || '').slice(0, 10);
     if (!target || !state.patientAppointments?.length) {
@@ -3210,9 +3505,19 @@ export async function mountBookingWidget(container, options = {}) {
       );
     }
 
+    const hasDayAppts = getPatientAppointmentsOnDate(dateStr).length > 0;
     const hasDanger = sameClinicSlots.length > 0 || sameClinicNormal.length > 0 || timeOverlaps.length > 0;
     el.className = `alert ${hasDanger ? 'alert-danger' : 'alert-warning'}`;
-    el.innerHTML = `<div style="display:flex; flex-direction:column; gap:0.25rem;">${parts.join('')}</div>`;
+    el.innerHTML = `
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
+        <div style="display:flex; flex-direction:column; gap:0.25rem; flex:1; min-width:220px;">${parts.join('')}</div>
+        ${hasDayAppts ? `<button type="button" class="btn btn-sm btn-outline" id="bw-btn-manage-day-appts" style="flex-shrink:0; background:#fff;">ดู / จัดการนัดวันนั้น</button>` : ''}
+      </div>
+    `;
+    const btnManageDay = el.querySelector('#bw-btn-manage-day-appts');
+    if (btnManageDay) {
+      btnManageDay.onclick = () => openDayExistingAppointmentsModal(dateStr);
+    }
     el.querySelectorAll('[data-quick-reschedule-id]').forEach(btn => {
       btn.onclick = async () => {
         const oid = Number(btn.dataset.quickRescheduleId);
@@ -3428,13 +3733,9 @@ export async function mountBookingWidget(container, options = {}) {
             const isPast = isPastAppointmentDate(d.fudate);
             const isSlotRow = Boolean(d.slot_id && Number(d.slot_id) > 0);
             const isHiSlotPrep = Boolean(d.isHiSlotPrep);
-            const belongsToGetCln = !lockCln || (
-              String(d.cln || '').trim() === elCln.value ||
-              String(d.cln || '').trim() === encodeClinicPreview(elCln.value) ||
-              (d.slotCln && String(d.slotCln).trim() === elCln.value) ||
-              (isHiSlotPrep && !d.slotCln)
-            );
-            const canDel = (isSlotRow || isHiSlotPrep) && belongsToGetCln;
+            const belongsToOwnCln = isRowInOwnClinic(d);
+            const belongsToGetCln = !lockCln || belongsToOwnCln;
+            const canDel = (isSlotRow || isHiSlotPrep) && belongsToOwnCln;
             const rawClnStr = String(d.cln || '').trim();
             const isSubOrder = rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2'));
             const canMove = !isPast && isSlotRow && !isSubOrder && belongsToGetCln;
@@ -3503,20 +3804,14 @@ export async function mountBookingWidget(container, options = {}) {
                 showToast('ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น', 'warning');
                 return;
               }
-              const belongsToGetCln = !lockCln || (
-                String(rowData.cln || '').trim() === elCln.value ||
-                String(rowData.cln || '').trim() === encodeClinicPreview(elCln.value) ||
-                (rowData.slotCln && String(rowData.slotCln).trim() === elCln.value) ||
-                (isHiSlotPrep && !rowData.slotCln)
-              );
-              if (!belongsToGetCln) {
-                showToast('ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่เปิดใช้งานเท่านั้น', 'warning');
+              if (!isRowInOwnClinic(rowData)) {
+                showToast('ไม่สามารถลบรายการนัดของคลินิกอื่นได้ ลบได้เฉพาะคลินิกตัวเองที่เลือกครั้งแรกเท่านั้น', 'warning');
                 return;
               }
               const actor = initialDct || currentUser?.dct || '';
               const res = await openDeleteOappModal({
                 oappId: rowData.id,
-                scopeCln: lockCln ? elCln.value : '',
+                scopeCln: getOwnClinicCode(),
                 actorDct: actor,
                 defaultDeleteSiblings: true,
               });
@@ -3904,7 +4199,7 @@ export async function mountBookingWidget(container, options = {}) {
 
   const btnLookup = root.querySelector('#bw-btn-lookup');
   if (btnLookup) btnLookup.onclick = () => lookupPatient();
-  elDate.onchange = () => selectAppointmentDate(elDate.value, true);
+  elDate.onchange = () => selectAppointmentDate(elDate.value, true, { promptIfExisting: true });
   elDesc.oninput = () => { state.userEditedDesc = true; updateDescCounter(); };
 
   function openConfirmSaveModal({
@@ -4089,6 +4384,7 @@ export async function mountBookingWidget(container, options = {}) {
         'error',
         5500
       );
+      openDayExistingAppointmentsModal(elDate.value);
       return;
     }
     if (state.includeMainSlot && sameClinicNormal.length > 0) {
@@ -4099,6 +4395,7 @@ export async function mountBookingWidget(container, options = {}) {
         'error',
         5500
       );
+      openDayExistingAppointmentsModal(elDate.value);
       return;
     }
 
