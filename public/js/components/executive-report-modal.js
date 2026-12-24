@@ -31,6 +31,8 @@ export function openExecutiveReportModal(options = {}) {
     month: options.month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
     year: options.year || now.getFullYear(),
     cln: options.cln || 'ALL',
+    dct: options.dct || 'ALL',
+    breakdownMode: 'clinic', // 'clinic' | 'doctor_group' | 'doctor_pair'
     includeSubOrders: false,
     chartMode: 'volume', // 'volume' (stacked total) | 'percent' (100% ratio)
     isAdmin: options.isAdmin === true,
@@ -73,9 +75,21 @@ export function openExecutiveReportModal(options = {}) {
 
         <div class="flex items-center gap-2" id="exec-period-picker" style="flex-wrap:wrap;"></div>
 
-        <select id="exec-cln-filter" class="form-select" style="width:auto; min-width:190px; padding:0.35rem 0.65rem; font-size:0.84rem;">
-          <option value="ALL">ทุกคลินิก (รวมทั้งหมด)</option>
-        </select>
+        <div class="search-wrap" style="min-width:205px; max-width:250px;">
+          <div class="input-clear-wrap">
+            <input id="exec-cln-input" class="form-control" style="padding:0.35rem 1.85rem 0.35rem 0.65rem; font-size:0.84rem;" placeholder="ทุกคลินิก (พิมพ์ค้นหา...)" autocomplete="off">
+            <button type="button" id="exec-cln-clear" class="input-clear-btn hidden" tabindex="-1" title="แสดงทุกคลินิก" aria-label="แสดงทุกคลินิก">&times;</button>
+          </div>
+          <div id="exec-cln-results" class="search-results hidden" style="min-width:250px;"></div>
+        </div>
+
+        <div class="search-wrap" style="min-width:225px; max-width:280px;">
+          <div class="input-clear-wrap">
+            <input id="exec-dct-input" class="form-control" style="padding:0.35rem 1.85rem 0.35rem 0.65rem; font-size:0.84rem;" placeholder="ทุกแพทย์/พยาบาล (พิมพ์ค้นหา...)" autocomplete="off">
+            <button type="button" id="exec-dct-clear" class="input-clear-btn hidden" tabindex="-1" title="แสดงทุกแพทย์/พยาบาล" aria-label="แสดงทุกแพทย์/พยาบาล">&times;</button>
+          </div>
+          <div id="exec-dct-results" class="search-results hidden" style="min-width:280px;"></div>
+        </div>
 
         <div class="exec-seg-group" id="exec-scope-seg" title="เลือกว่าจะนับเฉพาะนัดตรวจคลินิก หรือรวมรายการเจาะ LAB/X-RAY ด้วย">
           <button type="button" class="exec-seg-btn active" data-escope="0">นัดคลินิก</button>
@@ -103,7 +117,12 @@ export function openExecutiveReportModal(options = {}) {
 
   const elBody = backdrop.querySelector('#exec-body');
   const elSub = backdrop.querySelector('#exec-period-sub');
-  const elCln = backdrop.querySelector('#exec-cln-filter');
+  const elClnInput = backdrop.querySelector('#exec-cln-input');
+  const elClnClear = backdrop.querySelector('#exec-cln-clear');
+  const elClnResults = backdrop.querySelector('#exec-cln-results');
+  const elDctInput = backdrop.querySelector('#exec-dct-input');
+  const elDctClear = backdrop.querySelector('#exec-dct-clear');
+  const elDctResults = backdrop.querySelector('#exec-dct-results');
   const elPicker = backdrop.querySelector('#exec-period-picker');
   const elTooltip = backdrop.querySelector('#exec-tooltip');
   const elMockWrap = backdrop.querySelector('#exec-mock-wrap');
@@ -123,10 +142,28 @@ export function openExecutiveReportModal(options = {}) {
     backdrop.remove();
   }
   function onEsc(e) {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') {
+      if (!elClnResults.classList.contains('hidden') || !elDctResults.classList.contains('hidden')) {
+        elClnResults.classList.add('hidden');
+        elDctResults.classList.add('hidden');
+        return;
+      }
+      close();
+    }
   }
   document.addEventListener('keydown', onEsc);
-  backdrop.onclick = (e) => { if (e.target === backdrop) close(); };
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) {
+      close();
+      return;
+    }
+    if (!elClnInput.contains(e.target) && !elClnResults.contains(e.target)) {
+      elClnResults.classList.add('hidden');
+    }
+    if (!elDctInput.contains(e.target) && !elDctResults.contains(e.target)) {
+      elDctResults.classList.add('hidden');
+    }
+  };
   backdrop.querySelector('#exec-close').onclick = close;
 
   function renderPeriodControls() {
@@ -224,10 +261,143 @@ export function openExecutiveReportModal(options = {}) {
     };
   });
 
-  elCln.onchange = () => {
-    state.cln = elCln.value;
-    loadReport();
-  };
+  let clinicItems = [];
+  let doctorItems = [];
+
+  function syncComboDisplay() {
+    if (state.cln === 'ALL') {
+      elClnInput.value = '';
+      elClnClear.classList.add('hidden');
+    } else {
+      const c = clinicItems.find(x => x.value === state.cln);
+      elClnInput.value = c ? c.label : state.cln;
+      elClnClear.classList.remove('hidden');
+    }
+    if (state.dct === 'ALL') {
+      elDctInput.value = '';
+      elDctClear.classList.add('hidden');
+    } else {
+      const doc = doctorItems.find(x => x.value === state.dct);
+      elDctInput.value = doc ? doc.label : state.dct;
+      elDctClear.classList.remove('hidden');
+    }
+  }
+
+  function setupExecCombo({ input, clearBtn, resultsEl, getAllItems, allLabel, onPick }) {
+    let filtered = [];
+    let activeIdx = 0;
+
+    function renderDropdown(rawQuery = '') {
+      const q = String(rawQuery || '').trim().toLowerCase();
+      const base = [{ value: 'ALL', label: allLabel, code: 'ALL', searchText: `${allLabel} all ทั้งหมด` }, ...getAllItems()];
+      filtered = q ? base.filter(it => it.searchText.includes(q)) : base;
+      activeIdx = 0;
+
+      if (!filtered.length) {
+        resultsEl.innerHTML = '<div class="search-result-item text-muted">ไม่พบรายการที่ค้นหา</div>';
+      } else {
+        resultsEl.innerHTML = filtered.slice(0, 60).map((it, idx) => `
+          <div class="search-result-item ${idx === 0 ? 'is-active' : ''}" data-ecidx="${idx}">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-flex; align-items:center; gap:0.35rem; min-width:0;">
+              ${it.badgeHtml || ''}
+              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(it.label)}</span>
+            </span>
+            ${it.code && it.code !== 'ALL' ? `<span class="search-result-code" style="flex-shrink:0;">${escapeHtml(it.code)}</span>` : ''}
+          </div>
+        `).join('');
+        resultsEl.querySelectorAll('[data-ecidx]').forEach(el => {
+          el.onmousedown = (e) => e.preventDefault();
+          el.onclick = () => {
+            const chosen = filtered[Number(el.dataset.ecidx)];
+            if (chosen) {
+              resultsEl.classList.add('hidden');
+              onPick(chosen.value);
+            }
+          };
+        });
+      }
+      resultsEl.classList.remove('hidden');
+    }
+
+    input.addEventListener('focus', () => {
+      if (input.value) input.select();
+      renderDropdown('');
+    });
+    input.addEventListener('click', () => {
+      if (input.value) input.select();
+      renderDropdown('');
+    });
+    input.addEventListener('input', () => {
+      clearBtn.classList.toggle('hidden', !input.value);
+      renderDropdown(input.value);
+    });
+    input.addEventListener('keydown', (e) => {
+      const isOpen = !resultsEl.classList.contains('hidden');
+      const maxLen = Math.min(60, filtered.length);
+      if (e.key === 'ArrowDown' && isOpen && maxLen) {
+        e.preventDefault();
+        activeIdx = (activeIdx + 1) % maxLen;
+        resultsEl.querySelectorAll('[data-ecidx]').forEach((el, i) => {
+          el.classList.toggle('is-active', i === activeIdx);
+          if (i === activeIdx) el.scrollIntoView({ block: 'nearest' });
+        });
+        return;
+      }
+      if (e.key === 'ArrowUp' && isOpen && maxLen) {
+        e.preventDefault();
+        activeIdx = (activeIdx - 1 + maxLen) % maxLen;
+        resultsEl.querySelectorAll('[data-ecidx]').forEach((el, i) => {
+          el.classList.toggle('is-active', i === activeIdx);
+          if (i === activeIdx) el.scrollIntoView({ block: 'nearest' });
+        });
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (isOpen && filtered[activeIdx]) {
+          resultsEl.classList.add('hidden');
+          onPick(filtered[activeIdx].value);
+        } else {
+          renderDropdown(input.value);
+        }
+      }
+    });
+
+    clearBtn.onmousedown = (e) => e.preventDefault();
+    clearBtn.onclick = (e) => {
+      e.stopPropagation();
+      resultsEl.classList.add('hidden');
+      onPick('ALL');
+      input.focus();
+    };
+  }
+
+  setupExecCombo({
+    input: elClnInput,
+    clearBtn: elClnClear,
+    resultsEl: elClnResults,
+    getAllItems: () => clinicItems,
+    allLabel: 'ทุกคลินิก (รวมทั้งหมด)',
+    onPick: (val) => {
+      state.cln = val;
+      state.dct = 'ALL';
+      syncComboDisplay();
+      loadReport();
+    },
+  });
+
+  setupExecCombo({
+    input: elDctInput,
+    clearBtn: elDctClear,
+    resultsEl: elDctResults,
+    getAllItems: () => doctorItems,
+    allLabel: 'ทุกแพทย์/พยาบาล (รวมทั้งหมด)',
+    onPick: (val) => {
+      state.dct = val;
+      syncComboDisplay();
+      loadReport();
+    },
+  });
 
   backdrop.querySelector('#exec-mock-toggle').onchange = (e) => {
     if (!state.isAdmin) {
@@ -320,6 +490,34 @@ export function openExecutiveReportModal(options = {}) {
       };
     });
 
+    const mockByDoctor = (real.byDoctor || []).map(doc => {
+      if (doc.total <= 0) return { ...doc, slotCount: 0, normalCount: 0, slotPct: 0 };
+      const r = seededRatio(`dct|${doc.dct}|${real.periodLabel}`);
+      const ratio = Math.min(0.85, Math.max(0.18, overallRatio + (r - 0.5) * 0.16));
+      const slotCount = Math.min(doc.total, Math.round(doc.total * ratio));
+      const normalCount = Math.max(0, doc.total - slotCount);
+      return {
+        ...doc,
+        slotCount,
+        normalCount,
+        slotPct: doc.total > 0 ? Number(((slotCount / doc.total) * 100).toFixed(1)) : 0,
+      };
+    });
+
+    const mockByDoctorGrouped = (real.byDoctorGrouped || []).map(doc => {
+      if (doc.total <= 0) return { ...doc, slotCount: 0, normalCount: 0, slotPct: 0 };
+      const r = seededRatio(`dctg|${doc.dct}|${real.periodLabel}`);
+      const ratio = Math.min(0.85, Math.max(0.18, overallRatio + (r - 0.5) * 0.16));
+      const slotCount = Math.min(doc.total, Math.round(doc.total * ratio));
+      const normalCount = Math.max(0, doc.total - slotCount);
+      return {
+        ...doc,
+        slotCount,
+        normalCount,
+        slotPct: doc.total > 0 ? Number(((slotCount / doc.total) * 100).toFixed(1)) : 0,
+      };
+    });
+
     return {
       ...real,
       isMock: true,
@@ -333,6 +531,8 @@ export function openExecutiveReportModal(options = {}) {
       },
       series: mockSeries,
       byClinic: mockByClinic,
+      byDoctor: mockByDoctor,
+      byDoctorGrouped: mockByDoctorGrouped,
     };
   }
 
@@ -367,7 +567,8 @@ export function openExecutiveReportModal(options = {}) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hislot_report_${d.view}_${d.view === 'daily' ? d.month : d.beYear}.csv`;
+    const dctSuffix = d.dctFilter && d.dctFilter !== 'ALL' ? `_dct-${d.dctFilter}` : '';
+    a.download = `hislot_report_${d.view}_${d.view === 'daily' ? d.month : d.beYear}${dctSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -458,7 +659,14 @@ export function openExecutiveReportModal(options = {}) {
     if (!d) return;
     const t = d.totals;
 
-    elSub.innerHTML = `${escapeHtml(d.periodLabel)} • ${d.clnFilter === 'ALL' ? 'ทุกคลินิก' : escapeHtml(d.clinics.find(c => c.cln === d.clnFilter)?.clinic_name || d.clnFilter)} • ${d.includeSubOrders ? 'รวมนัด LAB / X-RAY' : 'เฉพาะนัดตรวจคลินิก'}`;
+    const clnLabel = d.clnFilter === 'ALL'
+      ? 'ทุกคลินิก'
+      : (d.clinics.find(c => c.cln === d.clnFilter)?.clinic_name || d.clnFilter);
+    const dctMatch = d.doctors?.find(doc => doc.dct === d.dctFilter);
+    const dctLabel = !d.dctFilter || d.dctFilter === 'ALL'
+      ? 'ทุกแพทย์/พยาบาล'
+      : (dctMatch ? (dctMatch.mode === 'group' ? `${dctMatch.doctorName} (รวมทั้งหมด)` : dctMatch.doctorName) : d.dctFilter);
+    elSub.innerHTML = `${escapeHtml(d.periodLabel)} • ${escapeHtml(clnLabel)} • ${escapeHtml(dctLabel)} • ${d.includeSubOrders ? 'รวมนัด LAB / X-RAY' : 'เฉพาะนัดตรวจคลินิก'}`;
 
     const slotBarW = t.totalAll > 0 ? t.slotPct : 0;
     const normBarW = t.totalAll > 0 ? t.normalPct : 0;
@@ -537,36 +745,75 @@ export function openExecutiveReportModal(options = {}) {
         </div>
       </div>
 
-      <!-- Bottom Executive Breakdown: By Clinic + Period Table -->
+      <!-- Bottom Executive Breakdown: By Clinic / By Doctor (Grouped) / By Nurse-Doctor Pair + Period Table -->
       <div class="grid grid-2" style="align-items:start;">
         <div class="card" style="margin-bottom:0;">
-          <div class="card-header">
-            <h4 class="card-title" style="margin:0;">สัดส่วนแยกตามคลินิก (${d.byClinic.length} คลินิก)</h4>
+          <div class="card-header" style="gap:0.45rem; flex-wrap:wrap;">
+            <h4 class="card-title" style="margin:0;">
+              ${state.breakdownMode === 'doctor_group'
+                ? `รวมรายแพทย์ (${(d.byDoctorGrouped || []).length} ท่าน)`
+                : state.breakdownMode === 'doctor_pair'
+                  ? `แยกคู่ พยาบาล/แพทย์ (${(d.byDoctor || []).length} รายการ)`
+                  : `สัดส่วนแยกตามคลินิก (${d.byClinic.length} คลินิก)`}
+            </h4>
+            <div class="exec-seg-group" id="exec-breakdown-seg">
+              <button type="button" class="exec-seg-btn ${state.breakdownMode === 'clinic' ? 'active' : ''}" data-bmode="clinic">คลินิก</button>
+              <button type="button" class="exec-seg-btn ${state.breakdownMode === 'doctor_group' ? 'active' : ''}" data-bmode="doctor_group" title="รวมทุกนัดของแพทย์แต่ละท่าน (ทั้งที่ลงเองและพยาบาลลงให้)">รวมรายแพทย์</button>
+              <button type="button" class="exec-seg-btn ${state.breakdownMode === 'doctor_pair' ? 'active' : ''}" data-bmode="doctor_pair" title="แยกดูทีละรหัสคู่ พยาบาล / แพทย์">แยก พยาบาล/แพทย์</button>
+            </div>
           </div>
           <div class="card-body" style="padding:0.7rem 0.9rem; max-height:310px; overflow:auto;">
-            ${d.byClinic.length ? d.byClinic.map(c => {
-              const sPct = c.total > 0 ? (c.slotCount / c.total) * 100 : 0;
-              const nPct = c.total > 0 ? (c.normalCount / c.total) * 100 : 0;
-              return `
-                <div class="exec-clinic-row">
-                  <div class="flex justify-between items-center text-sm" style="margin-bottom:3px;">
-                    <strong>${escapeHtml(c.clinicName)}</strong>
-                    <span class="font-mono" style="font-size:0.78rem;">
-                      <span style="color:#059669; font-weight:700;">Slot ${formatNum(c.slotCount)}</span>
-                      <span class="text-muted"> / </span>
-                      <span style="color:#2563eb;">ปกติ ${formatNum(c.normalCount)}</span>
-                      <span class="text-muted"> = </span>
-                      <strong>${formatNum(c.total)}</strong>
-                      <span class="badge ${c.slotPct > 0 ? 'badge-success' : 'badge-neutral'}" style="margin-left:4px;">${c.slotPct}%</span>
-                    </span>
-                  </div>
-                  <div class="exec-ratio-track" style="height:8px;">
-                    <div class="exec-ratio-seg-slot" style="width:${sPct}%;"></div>
-                    <div class="exec-ratio-seg-norm" style="width:${nPct}%;"></div>
-                  </div>
-                </div>
-              `;
-            }).join('') : '<div class="text-muted text-sm">ไม่มีข้อมูล</div>'}
+            ${state.breakdownMode !== 'clinic'
+              ? (() => {
+                  const list = state.breakdownMode === 'doctor_group' ? (d.byDoctorGrouped || []) : (d.byDoctor || []);
+                  return list.length ? list.map(doc => {
+                    const sPct = doc.total > 0 ? (doc.slotCount / doc.total) * 100 : 0;
+                    const nPct = doc.total > 0 ? (doc.normalCount / doc.total) * 100 : 0;
+                    const isPicked = state.dct === doc.dct;
+                    return `
+                      <div class="exec-clinic-row" data-pick-dct="${escapeHtml(doc.dct)}" style="cursor:pointer; ${isPicked ? 'background:#f0f9ff; border-radius:6px; padding:4px 6px;' : ''}" title="${isPicked ? 'คลิกเพื่อแสดงทุกแพทย์' : 'คลิกเพื่อกรองเฉพาะรายการนี้'}">
+                        <div class="flex justify-between items-center text-sm" style="margin-bottom:3px; gap:0.4rem;">
+                          <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(doc.doctorName)}</strong>
+                          <span class="font-mono" style="font-size:0.78rem; white-space:nowrap;">
+                            <span style="color:#059669; font-weight:700;">Slot ${formatNum(doc.slotCount)}</span>
+                            <span class="text-muted"> / </span>
+                            <span style="color:#2563eb;">ปกติ ${formatNum(doc.normalCount)}</span>
+                            <span class="text-muted"> = </span>
+                            <strong>${formatNum(doc.total)}</strong>
+                            <span class="badge ${doc.slotPct > 0 ? 'badge-success' : 'badge-neutral'}" style="margin-left:4px;">${doc.slotPct}%</span>
+                          </span>
+                        </div>
+                        <div class="exec-ratio-track" style="height:8px;">
+                          <div class="exec-ratio-seg-slot" style="width:${sPct}%;"></div>
+                          <div class="exec-ratio-seg-norm" style="width:${nPct}%;"></div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('') : '<div class="text-muted text-sm">ไม่มีข้อมูล</div>';
+                })()
+              : (d.byClinic.length ? d.byClinic.map(c => {
+                  const sPct = c.total > 0 ? (c.slotCount / c.total) * 100 : 0;
+                  const nPct = c.total > 0 ? (c.normalCount / c.total) * 100 : 0;
+                  return `
+                    <div class="exec-clinic-row">
+                      <div class="flex justify-between items-center text-sm" style="margin-bottom:3px;">
+                        <strong>${escapeHtml(c.clinicName)}</strong>
+                        <span class="font-mono" style="font-size:0.78rem;">
+                          <span style="color:#059669; font-weight:700;">Slot ${formatNum(c.slotCount)}</span>
+                          <span class="text-muted"> / </span>
+                          <span style="color:#2563eb;">ปกติ ${formatNum(c.normalCount)}</span>
+                          <span class="text-muted"> = </span>
+                          <strong>${formatNum(c.total)}</strong>
+                          <span class="badge ${c.slotPct > 0 ? 'badge-success' : 'badge-neutral'}" style="margin-left:4px;">${c.slotPct}%</span>
+                        </span>
+                      </div>
+                      <div class="exec-ratio-track" style="height:8px;">
+                        <div class="exec-ratio-seg-slot" style="width:${sPct}%;"></div>
+                        <div class="exec-ratio-seg-norm" style="width:${nPct}%;"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join('') : '<div class="text-muted text-sm">ไม่มีข้อมูล</div>')}
           </div>
         </div>
 
@@ -618,6 +865,22 @@ export function openExecutiveReportModal(options = {}) {
       btn.onclick = () => {
         state.chartMode = btn.dataset.cmode;
         renderReport();
+      };
+    });
+
+    elBody.querySelectorAll('#exec-breakdown-seg [data-bmode]').forEach(btn => {
+      btn.onclick = () => {
+        state.breakdownMode = btn.dataset.bmode;
+        renderReport();
+      };
+    });
+
+    elBody.querySelectorAll('[data-pick-dct]').forEach(row => {
+      row.onclick = () => {
+        const picked = row.dataset.pickDct;
+        state.dct = state.dct === picked ? 'ALL' : picked;
+        syncComboDisplay();
+        loadReport();
       };
     });
 
@@ -682,6 +945,7 @@ export function openExecutiveReportModal(options = {}) {
     const qs = new URLSearchParams({
       view: state.view,
       cln: state.cln,
+      dct: state.dct,
       includeSubOrders: state.includeSubOrders ? '1' : '0',
     });
     if (state.view === 'daily') qs.set('month', state.month);
@@ -693,16 +957,40 @@ export function openExecutiveReportModal(options = {}) {
       state.realData = data;
       applyDisplayData();
 
-      if (elCln.options.length <= 1 && data.clinics?.length) {
+      if (!clinicItems.length && data.clinics?.length) {
         const matched = data.clinics.find(c => c.cln === state.cln || c.oapp_cln_code === state.cln);
         if (matched) state.cln = matched.cln;
-        elCln.innerHTML =
-          '<option value="ALL">ทุกคลินิก (รวมทั้งหมด)</option>' +
-          data.clinics.map(c =>
-            `<option value="${escapeHtml(c.cln)}">${escapeHtml(c.cln)} - ${escapeHtml(c.clinic_name)}</option>`
-          ).join('');
-        elCln.value = state.cln;
+        clinicItems = data.clinics.map(c => ({
+          value: c.cln,
+          label: `${c.cln} - ${c.clinic_name}`,
+          code: c.cln,
+          searchText: `${c.cln} ${c.oapp_cln_code || ''} ${c.clinic_name}`.toLowerCase(),
+        }));
       }
+
+      // Sync doctor/nurse combobox options:
+      // 1) Grouped per doctor ("รวมทั้งหมดของแพทย์ท่านนั้น" including direct + all nurse/doctor pairs)
+      // 2) Exact nurse/doctor pairs & single codes
+      const docOpts = data.doctors || [];
+      const groupCount = docOpts.filter(x => x.mode === 'group').length;
+      doctorItems = docOpts.map(doc => {
+        const isGroup = doc.mode === 'group';
+        const isPair = doc.mode === 'pair';
+        const badgeHtml = isGroup
+          ? '<span class="badge badge-success" style="font-size:0.68rem; padding:0.06rem 0.35rem; flex-shrink:0;">รวมแพทย์</span>'
+          : isPair
+            ? '<span class="badge badge-indigo" style="font-size:0.68rem; padding:0.06rem 0.35rem; flex-shrink:0;">พยาบาล/แพทย์</span>'
+            : '<span class="badge badge-neutral" style="font-size:0.68rem; padding:0.06rem 0.35rem; flex-shrink:0;">เฉพาะรหัส</span>';
+        return {
+          value: doc.dct,
+          label: isGroup ? `${doc.doctorName} (ทั้งหมด)` : doc.doctorName,
+          badgeHtml,
+          code: `${formatNum(doc.total)} ราย`,
+          searchText: `${doc.dct} ${doc.doctorCode || ''} ${doc.doctorName} ${isGroup ? 'รวม ทั้งหมด แพทย์' : 'พยาบาล'}`.toLowerCase(),
+        };
+      });
+      elDctInput.placeholder = `ทุกแพทย์/พยาบาล (${groupCount} แพทย์)...`;
+      syncComboDisplay();
 
       renderReport();
     } catch (err) {

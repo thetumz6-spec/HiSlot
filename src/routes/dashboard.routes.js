@@ -1,6 +1,6 @@
 import { query } from '../db/pool.js';
 import { requireAuth, optionalAuth } from '../plugins/auth.js';
-import { resolveDctNameMap } from '../utils/dct-resolver.js';
+import { resolveDctNameMap, resolveDctDetailMap } from '../utils/dct-resolver.js';
 import {
   getOappMatchCodesForClinic,
   intToTimeStr,
@@ -331,6 +331,7 @@ export default async function dashboardRoutes(fastify) {
 
     const view = String(request.query?.view || 'daily').trim() === 'monthly' ? 'monthly' : 'daily';
     const clnFilter = String(request.query?.cln || 'ALL').trim() || 'ALL';
+    const dctFilter = String(request.query?.dct || 'ALL').trim() || 'ALL';
     const includeSubOrders = String(request.query?.includeSubOrders || '0') === '1';
     const now = new Date();
     const defaultYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -341,7 +342,7 @@ export default async function dashboardRoutes(fastify) {
       ? Number(request.query.year)
       : Number(monthParam.slice(0, 4));
 
-    const cacheKey = `${view}|${view === 'daily' ? monthParam : yearParam}|${clnFilter}|${includeSubOrders ? '1' : '0'}`;
+    const cacheKey = `${view}|${view === 'daily' ? monthParam : yearParam}|${clnFilter}|${dctFilter}|${includeSubOrders ? '1' : '0'}`;
     const cached = execReportCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now() && request.query?.refresh !== '1') {
       return cached.payload;
@@ -404,13 +405,14 @@ export default async function dashboardRoutes(fastify) {
       query(
         `SELECT ${bucketExpr} AS bucket,
                 cln,
+                TRIM(COALESCE(dct, '')) AS dct_code,
                 COUNT(*) AS total,
                 SUM(CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN 1 ELSE 0 END) AS slot_cnt,
                 SUM(CASE WHEN slot_id IS NULL OR slot_id = 0 THEN 1 ELSE 0 END) AS normal_cnt,
                 SUM(CASE WHEN fuok = 1 THEN 1 ELSE 0 END) AS arrived_cnt
          FROM oapp
          WHERE ${where.join(' AND ')}
-         GROUP BY bucket, cln`,
+         GROUP BY bucket, cln, dct_code`,
         params
       ),
       view === 'daily'
@@ -422,9 +424,71 @@ export default async function dashboardRoutes(fastify) {
         : Promise.resolve([]),
     ]);
 
+    // Collect all unique doctor codes in this period + clinic for dropdown & breakdown
+    const allDctCodesSet = new Set();
+    const allDoctorTotals = new Map();
+    for (const r of aggRows) {
+      const code = String(r.dct_code || '').trim();
+      const key = code || 'NONE';
+      if (code) allDctCodesSet.add(code);
+      allDoctorTotals.set(key, (allDoctorTotals.get(key) || 0) + Number(r.total || 0));
+    }
+    const dctDetailMap = await resolveDctDetailMap([...allDctCodesSet]);
+    const getDoctorDisplayName = (key) => {
+      if (!key || key === 'NONE') return 'ไม่ระบุแพทย์';
+      const resolved = dctDetailMap.get(key);
+      return resolved ? (resolved.full || resolved.short || key) : key;
+    };
+
+    // Group totals per canonical doctor (combining direct doctor lcno/dct + all nurse/doctor pairs)
+    const groupedDoctorTotals = new Map();
+    for (const [dct, total] of allDoctorTotals.entries()) {
+      if (!dct || dct === 'NONE' || total <= 0) continue;
+      const info = dctDetailMap.get(dct);
+      if (!info?.matched || !info.doctorKey) continue;
+      if (!groupedDoctorTotals.has(info.doctorKey)) {
+        groupedDoctorTotals.set(info.doctorKey, {
+          dct: info.doctorKey,
+          doctorName: info.doctorName,
+          doctorCode: info.doctorCode,
+          mode: 'group',
+          variantCount: 0,
+          total: 0,
+        });
+      }
+      const g = groupedDoctorTotals.get(info.doctorKey);
+      g.total += total;
+      g.variantCount += 1;
+    }
+
+    const groupedDoctorOptions = [...groupedDoctorTotals.values()]
+      .sort((a, b) => b.total - a.total);
+
+    const exactDoctorOptions = [...allDoctorTotals.entries()]
+      .filter(([dct, total]) => {
+        if (!dct || dct === 'NONE' || total <= 0) return false;
+        const info = dctDetailMap.get(dct);
+        return Boolean(info?.matched);
+      })
+      .map(([dct, total]) => {
+        const info = dctDetailMap.get(dct);
+        return {
+          dct,
+          doctorName: info.full,
+          doctorKey: info.doctorKey,
+          mode: info.isPair ? 'pair' : 'exact',
+          total,
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+
+    const doctorsList = [...groupedDoctorOptions, ...exactDoctorOptions];
+
     const holMap = new Map(holRows.map(r => [r.d, r.holiname]));
     const bucketMap = new Map();
     const clinicAgg = new Map();
+    const doctorAgg = new Map();
+    const doctorGroupAgg = new Map();
     for (const c of clinics) {
       clinicAgg.set(c.cln, {
         cln: c.cln,
@@ -447,7 +511,18 @@ export default async function dashboardRoutes(fastify) {
     let totalNormal = 0;
     let arrivedCount = 0;
 
+    const isGroupDctFilter = dctFilter.startsWith('DOC:');
     for (const r of aggRows) {
+      const dKey = String(r.dct_code || '').trim() || 'NONE';
+      const dInfo = dKey !== 'NONE' ? dctDetailMap.get(dKey) : null;
+      if (dctFilter !== 'ALL') {
+        if (isGroupDctFilter) {
+          if (!dInfo?.doctorKey || dInfo.doctorKey !== dctFilter) continue;
+        } else if (dKey !== dctFilter) {
+          continue;
+        }
+      }
+
       const bKey = r.bucket;
       const tot = Number(r.total || 0);
       const sl = Number(r.slot_cnt || 0);
@@ -478,6 +553,36 @@ export default async function dashboardRoutes(fastify) {
         otherBucket.slotCount += sl;
         otherBucket.normalCount += nm;
         otherBucket.total += tot;
+      }
+
+      if (!doctorAgg.has(dKey)) {
+        doctorAgg.set(dKey, {
+          dct: dKey,
+          doctorName: getDoctorDisplayName(dKey),
+          slotCount: 0,
+          normalCount: 0,
+          total: 0,
+        });
+      }
+      const da = doctorAgg.get(dKey);
+      da.slotCount += sl;
+      da.normalCount += nm;
+      da.total += tot;
+
+      if (dInfo?.matched && dInfo.doctorKey) {
+        if (!doctorGroupAgg.has(dInfo.doctorKey)) {
+          doctorGroupAgg.set(dInfo.doctorKey, {
+            dct: dInfo.doctorKey,
+            doctorName: dInfo.doctorName,
+            slotCount: 0,
+            normalCount: 0,
+            total: 0,
+          });
+        }
+        const dg = doctorGroupAgg.get(dInfo.doctorKey);
+        dg.slotCount += sl;
+        dg.normalCount += nm;
+        dg.total += tot;
       }
     }
 
@@ -545,6 +650,20 @@ export default async function dashboardRoutes(fastify) {
     }
     byClinicList.sort((a, b) => b.total - a.total);
 
+    const byDoctorList = [...doctorAgg.values()]
+      .map(d => ({
+        ...d,
+        slotPct: d.total > 0 ? Number(((d.slotCount / d.total) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    const byDoctorGroupedList = [...doctorGroupAgg.values()]
+      .map(d => ({
+        ...d,
+        slotPct: d.total > 0 ? Number(((d.slotCount / d.total) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+
     const payload = {
       view,
       month: monthParam,
@@ -552,8 +671,10 @@ export default async function dashboardRoutes(fastify) {
       beYear: adYear + 543,
       periodLabel,
       clnFilter: canonClnFilter,
+      dctFilter,
       includeSubOrders,
       clinics,
+      doctors: doctorsList,
       totals: {
         totalAll,
         totalSlot,
@@ -567,6 +688,8 @@ export default async function dashboardRoutes(fastify) {
       },
       series,
       byClinic: byClinicList,
+      byDoctor: byDoctorList,
+      byDoctorGrouped: byDoctorGroupedList,
     };
 
     // Cache for 45 seconds so executive tab switching is instant
