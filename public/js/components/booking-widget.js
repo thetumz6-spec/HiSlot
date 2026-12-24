@@ -540,7 +540,7 @@ export async function mountBookingWidget(container, options = {}) {
               <div class="cockpit-basket-section">
                 <div class="flex justify-between items-center gap-2" style="flex-wrap:wrap; margin-bottom:0.35rem;">
                   <label class="flex items-center gap-2 text-sm" style="cursor:pointer; font-weight:700; color:#0f172a;">
-                    <input id="bw-chk-include-main" type="checkbox" checked> รวมนัดคลินิกตัวเอง (Slot)
+                    <input id="bw-chk-include-main" type="checkbox" checked> <span id="bw-include-main-label">รวมนัดคลินิก (Slot)</span>
                   </label>
                   <span id="bw-desc-counter" class="badge badge-neutral" style="font-size:0.74rem;">0 / 90</span>
                 </div>
@@ -963,6 +963,10 @@ export async function mountBookingWidget(container, options = {}) {
     if (txtEl) txtEl.textContent = labelText;
     const bannerClnEl = root.querySelector('#bw-banner-cln');
     if (bannerClnEl) bannerClnEl.textContent = labelText;
+    const includeMainLbl = root.querySelector('#bw-include-main-label');
+    if (includeMainLbl) {
+      includeMainLbl.textContent = `รวมนัดคลินิก ${getCurrentClinicShortName()} (Slot)`;
+    }
 
     const gridEl = root.querySelector('#bw-clinic-grid');
     if (gridEl) {
