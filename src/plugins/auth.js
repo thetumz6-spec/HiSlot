@@ -52,6 +52,14 @@ export async function requireAuth(request, reply) {
   }
 }
 
+export function isSuperAdminUser(user) {
+  return (
+    String(user?.dct || '').trim().toLowerCase() === 'admin' &&
+    Number(user?.id) === 0 &&
+    user?.providertype === 'ADMIN'
+  );
+}
+
 export async function requireAdmin(request, reply) {
   await optionalAuth(request);
   if (!request.user) {
@@ -61,6 +69,19 @@ export async function requireAdmin(request, reply) {
     return reply.code(403).send({
       error: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถจัดการคลินิกและตั้งค่าสิทธิ์นี้ได้',
       code: 'FORBIDDEN_ADMIN',
+    });
+  }
+}
+
+export async function requireSuperAdmin(request, reply) {
+  await optionalAuth(request);
+  if (!request.user) {
+    return reply.code(401).send({ error: 'กรุณาเข้าสู่ระบบก่อนใช้งาน', code: 'UNAUTHORIZED' });
+  }
+  if (!isSuperAdminUser(request.user)) {
+    return reply.code(403).send({
+      error: 'เฉพาะรหัสผู้ใช้ admin เท่านั้นที่สามารถเข้าถึงการตั้งค่าเชื่อมต่อ HIS ได้',
+      code: 'FORBIDDEN_SUPER_ADMIN',
     });
   }
 }

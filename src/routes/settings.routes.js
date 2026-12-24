@@ -1,30 +1,34 @@
 import { config, updateEnvValues } from '../config/env.js';
 import { query, rebuildPool, testHisConnection } from '../db/pool.js';
 import { ensureSlotTablesAndSeed, seedDefaultSlotsForClinic } from '../db/migrations.js';
-import { requireAuth, requireAdmin } from '../plugins/auth.js';
+import { requireAuth, requireAdmin, requireSuperAdmin, isSuperAdminUser } from '../plugins/auth.js';
 import { encodeClinicForOapp, getTodayYmd, toYmd, intToTimeStr, sanitizeTis620Text } from '../utils/hi-rules.js';
 import { sendAppointmentMorpromNotify, clearMorpromTokenCache } from '../services/morprom-notify.js';
 
 export default async function settingsRoutes(fastify) {
-  // Get current HIS & system config (password masked)
+  // Get current HIS & system config (password masked; HIS DB details strictly for username = admin)
   fastify.get('/api/settings/his', { preHandler: [requireAuth] }, async (request) => {
+    const isSuperAdmin = isSuperAdminUser(request.user);
     return {
-      his: {
-        host: config.his.host,
-        port: config.his.port,
-        user: config.his.user,
-        database: config.his.database,
-        hasPassword: Boolean(config.his.password),
-      },
+      his: isSuperAdmin
+        ? {
+            host: config.his.host,
+            port: config.his.port,
+            user: config.his.user,
+            database: config.his.database,
+            hasPassword: Boolean(config.his.password),
+          }
+        : null,
       defaultDctFormat: config.defaultDctFormat,
       allowOtherClinicBooking: config.allowOtherClinicBooking,
       adminDctCodes: config.adminDctCodes.join(','),
       isAdmin: Boolean(request.user?.isAdmin),
+      isSuperAdmin,
     };
   });
 
-  // Test HIS connection (supports testing unsaved parameters!)
-  fastify.post('/api/settings/his/test', { preHandler: [requireAuth] }, async (request, reply) => {
+  // Test HIS connection (supports testing unsaved parameters — username = admin only)
+  fastify.post('/api/settings/his/test', { preHandler: [requireSuperAdmin] }, async (request, reply) => {
     const b = request.body || {};
     const customCfg = b.host
       ? {
@@ -47,9 +51,18 @@ export default async function settingsRoutes(fastify) {
     }
   });
 
-  // Save HIS settings to .env & reconnect pool (Admin only)
+  // Save HIS settings to .env & reconnect pool (HIS DB fields restricted to username = admin; adminDctCodes allowed for Admin)
   fastify.post('/api/settings/his/save', { preHandler: [requireAdmin] }, async (request, reply) => {
     const b = request.body || {};
+    const wantsHisChange = Boolean(
+      b.host || b.port || b.user || (b.password && String(b.password).trim() !== '') || b.database || b.defaultDctFormat
+    );
+    if (wantsHisChange && !isSuperAdminUser(request.user)) {
+      return reply.code(403).send({
+        error: 'เฉพาะรหัสผู้ใช้ admin เท่านั้นที่สามารถแก้ไขการตั้งค่าเชื่อมต่อ HIS ได้',
+        code: 'FORBIDDEN_SUPER_ADMIN',
+      });
+    }
     const updates = {};
     if (b.host) updates.HIS_HOST = String(b.host).trim();
     if (b.port) updates.HIS_PORT = String(Number(b.port));
@@ -81,8 +94,8 @@ export default async function settingsRoutes(fastify) {
     return { ok: true, message: 'บันทึกการตั้งค่าและเชื่อมต่อ HIS ใหม่เรียบร้อยแล้ว' };
   });
 
-  // Pull clinic data from hi.cln joined with hi.slot_clinic status
-  fastify.get('/api/settings/his/sync-clinics', { preHandler: [requireAuth] }, async () => {
+  // Pull clinic data from hi.cln joined with hi.slot_clinic status (username = admin only)
+  fastify.get('/api/settings/his/sync-clinics', { preHandler: [requireSuperAdmin] }, async () => {
     const [hisClinics, slotClinics] = await Promise.all([
       query(`SELECT id, cln, dspname, namecln, specialty, fixdayfu, chronicfu FROM cln WHERE cln IS NOT NULL AND TRIM(cln) != '' ORDER BY cln ASC`),
       query('SELECT * FROM slot_clinic'),
@@ -107,8 +120,8 @@ export default async function settingsRoutes(fastify) {
     return { count: merged.length, clinics: merged };
   });
 
-  // Pull appointment data preview from hi.oapp
-  fastify.get('/api/settings/his/sync-oapp', { preHandler: [requireAuth] }, async (request) => {
+  // Pull appointment data preview from hi.oapp (username = admin only)
+  fastify.get('/api/settings/his/sync-oapp', { preHandler: [requireSuperAdmin] }, async (request) => {
     const date = toYmd(request.query?.date) || getTodayYmd();
     const cln = String(request.query?.cln || '').trim();
     const limit = Math.min(500, Math.max(10, Number(request.query?.limit || 150)));

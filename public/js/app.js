@@ -16,12 +16,24 @@ const VIEW_TITLES = {
   settings: 'ตั้งค่าระบบ / การแสดงผล / เชื่อมต่อ HIS',
 };
 
+function isSuperAdminUser(user) {
+  return (
+    String(user?.dct || '').trim().toLowerCase() === 'admin' &&
+    Number(user?.id) === 0 &&
+    user?.providertype === 'ADMIN'
+  );
+}
+
 function updateUserUi() {
   if (!currentUser) return;
   document.getElementById('sb-user-avatar').textContent = (currentUser.dct || 'U').toUpperCase().slice(0, 2);
   document.getElementById('sb-user-name').textContent = currentUser.fullName || currentUser.dct;
   document.getElementById('sb-user-role').innerHTML =
     `dct: ${currentUser.dct}${currentUser.isAdmin ? ' • <span style="color:#38bdf8;font-weight:700;">ADMIN</span>' : ''}`;
+  const settingsNavLabel = document.querySelector('.nav-item[data-view="settings"] span');
+  if (settingsNavLabel) {
+    settingsNavLabel.textContent = isSuperAdminUser(currentUser) ? 'ตั้งค่าระบบ / HIS' : 'ตั้งค่าระบบ';
+  }
 }
 
 async function navigate(viewName) {
@@ -29,7 +41,10 @@ async function navigate(viewName) {
   document.querySelectorAll('.nav-item').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
-  document.getElementById('topbar-title').textContent = VIEW_TITLES[viewName] || viewName;
+  const titleText = viewName === 'settings' && !isSuperAdminUser(currentUser)
+    ? 'ตั้งค่าระบบ / การแสดงผล'
+    : (VIEW_TITLES[viewName] || viewName);
+  document.getElementById('topbar-title').textContent = titleText;
 
   const container = document.getElementById('view-container');
   container.innerHTML = '<div class="text-muted">กำลังโหลดข้อมูล...</div>';

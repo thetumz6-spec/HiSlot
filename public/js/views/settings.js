@@ -8,13 +8,18 @@ export async function renderSettingsView(container, appCtx) {
   let hisOappTable = null;
   let auditLogTable = null;
   let adminCodesSet = new Set();
+  const curUser = appCtx.getUser();
+  const isSuperAdmin =
+    String(curUser?.dct || '').trim().toLowerCase() === 'admin' &&
+    Number(curUser?.id) === 0 &&
+    curUser?.providertype === 'ADMIN';
 
   container.innerHTML = `
     <div id="set-root">
       <div class="tabs">
         <button class="tab-btn active" data-tab="display">การแสดงผล &amp; ขนาดตัวอักษร (%)</button>
         <button class="tab-btn" data-tab="clinics">จัดการคลินิก &amp; นโยบาย (Admin เท่านั้น)</button>
-        <button class="tab-btn" data-tab="his">ตั้งค่าเชื่อมต่อ HIS / ทดสอบ / ดึงข้อมูล</button>
+        ${isSuperAdmin ? '<button class="tab-btn" data-tab="his">ตั้งค่าเชื่อมต่อ HIS / ทดสอบ / ดึงข้อมูล</button>' : ''}
         <button class="tab-btn" data-tab="logs">ประวัติการทำงาน (Audit Log)</button>
       </div>
 
@@ -235,7 +240,8 @@ export async function renderSettingsView(container, appCtx) {
         </div>
       </div>
 
-      <!-- Tab 3: HIS Connection, Test, Sync Clinic & Sync Oapp -->
+      ${isSuperAdmin ? `
+      <!-- Tab 3: HIS Connection, Test, Sync Clinic & Sync Oapp (username = admin only) -->
       <div id="tab-his" class="hidden">
         <div class="card">
           <div class="card-header">
@@ -303,6 +309,7 @@ export async function renderSettingsView(container, appCtx) {
           <div class="card-body"><div id="his-oapp-table"></div></div>
         </div>
       </div>
+      ` : ''}
 
       <!-- Tab 4: Audit Log (hi.slot_oapp_log) -->
       <div id="tab-logs" class="hidden">
@@ -341,10 +348,10 @@ export async function renderSettingsView(container, appCtx) {
       container.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
       container.querySelector('#tab-display').classList.toggle('hidden', activeTab !== 'display');
       container.querySelector('#tab-clinics').classList.toggle('hidden', activeTab !== 'clinics');
-      container.querySelector('#tab-his').classList.toggle('hidden', activeTab !== 'his');
+      container.querySelector('#tab-his')?.classList.toggle('hidden', activeTab !== 'his');
       container.querySelector('#tab-logs').classList.toggle('hidden', activeTab !== 'logs');
       if (activeTab === 'clinics') loadAdminClinicsTab();
-      if (activeTab === 'his') loadHisConfig();
+      if (activeTab === 'his' && isSuperAdmin) loadHisConfig();
       if (activeTab === 'logs') loadAuditLogs();
     };
   });
@@ -702,10 +709,12 @@ export async function renderSettingsView(container, appCtx) {
     }
   };
 
-  // HIS Config Tab
+  // HIS Config Tab (username = admin only)
   async function loadHisConfig() {
+    if (!isSuperAdmin) return;
     try {
       const data = await api('/api/settings/his');
+      if (!data.his) return;
       container.querySelector('#his-host').value = data.his.host || '';
       container.querySelector('#his-port').value = data.his.port || 3306;
       container.querySelector('#his-db').value = data.his.database || 'hi';
@@ -716,7 +725,8 @@ export async function renderSettingsView(container, appCtx) {
     }
   }
 
-  container.querySelector('#btn-his-test').onclick = async () => {
+  if (isSuperAdmin) {
+    container.querySelector('#btn-his-test').onclick = async () => {
     const resBox = container.querySelector('#his-test-result');
     resBox.classList.remove('hidden');
     resBox.innerHTML = '<div class="alert alert-info">กำลังทดสอบเชื่อมต่อฐานข้อมูล HIS...</div>';
@@ -830,8 +840,9 @@ export async function renderSettingsView(container, appCtx) {
     }
   }
 
-  container.querySelector('#btn-his-sync-oapp').onclick = loadHisOapp;
-  container.querySelector('#btn-his-oapp-go').onclick = loadHisOapp;
+    container.querySelector('#btn-his-sync-oapp').onclick = loadHisOapp;
+    container.querySelector('#btn-his-oapp-go').onclick = loadHisOapp;
+  }
 
   // ================= TAB 4: AUDIT LOGS =================
   async function loadAuditLogs() {
