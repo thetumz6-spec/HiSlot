@@ -2,6 +2,22 @@ import { api, escapeHtml, formatThaiDate, showToast } from '../api.js';
 import { attachThaiDatePickers } from './thai-datepicker.js';
 
 const DEFAULT_LAB_TIMES = ['07:00', '07:30', '08:00', '08:30', '09:00'];
+const PRINT_AFTER_STORAGE_KEY = 'hislot_print_after_save';
+
+function getSavedPrintAfterPref() {
+  try {
+    const val = localStorage.getItem(PRINT_AFTER_STORAGE_KEY);
+    return val === null ? true : val === '1';
+  } catch {
+    return true;
+  }
+}
+
+function savePrintAfterPref(checked) {
+  try {
+    localStorage.setItem(PRINT_AFTER_STORAGE_KEY, checked ? '1' : '0');
+  } catch { /* ignore storage errors */ }
+}
 
 function getSiblingBadge(itemType) {
   if (itemType === 'LAB') return '<span class="badge badge-warning">LAB</span>';
@@ -178,8 +194,8 @@ export function openRescheduleOappModal({
         </div>
 
         <div class="modal-footer rsm-modal-footer">
-          <label class="bw-print-chk" for="rsm-chk-print" style="margin-right:auto;">
-            <input id="rsm-chk-print" type="checkbox" checked>
+          <label class="bw-print-chk" for="rsm-chk-print" style="margin-right:auto;" title="จดจำค่าไว้ในเบราว์เซอร์นี้">
+            <input id="rsm-chk-print" type="checkbox" ${getSavedPrintAfterPref() ? 'checked' : ''}>
             <span>พิมพ์ใบนัดใหม่หลังย้ายนัด</span>
           </label>
           <button type="button" class="btn btn-outline" id="rsm-cancel">ยกเลิก (Esc)</button>
@@ -202,6 +218,13 @@ export function openRescheduleOappModal({
     const elAddedList = backdrop.querySelector('#rsm-added-labs-list');
     const elSave = backdrop.querySelector('#rsm-save');
     const elChkPrint = backdrop.querySelector('#rsm-chk-print');
+    if (elChkPrint) {
+      elChkPrint.onchange = () => {
+        savePrintAfterPref(elChkPrint.checked);
+        const mainChk = document.querySelector('#bw-chk-print-after');
+        if (mainChk) mainChk.checked = elChkPrint.checked;
+      };
+    }
 
     let settled = false;
     let labSearchTimer = null;

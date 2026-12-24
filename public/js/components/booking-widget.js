@@ -20,6 +20,22 @@ import { getSavedClinic, saveSelectedClinic, openRequireClinicModal } from './cl
 import { attachThaiDatePickers } from './thai-datepicker.js';
 
 const ALL_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30'];
+const PRINT_AFTER_STORAGE_KEY = 'hislot_print_after_save';
+
+function getSavedPrintAfterPref() {
+  try {
+    const val = localStorage.getItem(PRINT_AFTER_STORAGE_KEY);
+    return val === null ? true : val === '1';
+  } catch {
+    return true;
+  }
+}
+
+function savePrintAfterPref(checked) {
+  try {
+    localStorage.setItem(PRINT_AFTER_STORAGE_KEY, checked ? '1' : '0');
+  } catch { /* ignore storage errors */ }
+}
 
 // Short 1-digit clinic shortcuts (0-9) matching hi.cln
 const SHORT_CLINIC_MAP = {
@@ -468,8 +484,8 @@ export async function mountBookingWidget(container, options = {}) {
               <!-- Bottom Pinned Actions -->
               <div class="cockpit-order-footer">
                 <button id="bw-btn-reset" type="button" class="btn btn-outline">ล้างฟอร์ม</button>
-                <label class="bw-print-chk" for="bw-chk-print-after" title="เปิดหน้าพิมพ์ใบนัด A5 อัตโนมัติหลังบันทึก">
-                  <input id="bw-chk-print-after" type="checkbox" checked>
+                <label class="bw-print-chk" for="bw-chk-print-after" title="เปิดหน้าพิมพ์ใบนัด A5 อัตโนมัติหลังบันทึก (จดจำค่าไว้ในเบราว์เซอร์นี้)">
+                  <input id="bw-chk-print-after" type="checkbox" ${getSavedPrintAfterPref() ? 'checked' : ''}>
                   <span>พิมพ์ใบนัด</span>
                 </label>
                 <button id="bw-btn-save-print" type="button" class="btn btn-success btn-lg" style="flex:1;" title="กด F10 เพื่อบันทึกนัด" data-enter-submit>บันทึก (F10)</button>
@@ -4102,8 +4118,12 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
+  const elChkPrintAfter = root.querySelector('#bw-chk-print-after');
+  if (elChkPrintAfter) {
+    elChkPrintAfter.onchange = () => savePrintAfterPref(elChkPrintAfter.checked);
+  }
   root.querySelector('#bw-btn-save-print').onclick = () => {
-    const shouldPrint = Boolean(root.querySelector('#bw-chk-print-after')?.checked);
+    const shouldPrint = Boolean(elChkPrintAfter?.checked);
     saveAppointment(shouldPrint);
   };
   root.querySelector('#bw-btn-reset').onclick = () => {
