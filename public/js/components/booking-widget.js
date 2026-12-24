@@ -395,7 +395,10 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="grid grid-2" style="gap:0.45rem; align-items:end;">
                   <div class="form-group search-wrap">
                     <label class="form-label" id="bw-other-cln-label">ประเภทตรวจ (7=LAB, 8=X-RAY)</label>
-                    <input id="bw-other-cln-input" class="form-control" placeholder="พิมพ์ 7 หรือ 8 + Enter..." autocomplete="off" data-enter-ignore="1">
+                    <div class="input-clear-wrap">
+                      <input id="bw-other-cln-input" class="form-control" placeholder="พิมพ์ 7 หรือ 8 + Enter..." autocomplete="off" data-enter-ignore="1">
+                      <button type="button" id="bw-other-cln-clear" class="input-clear-btn hidden" tabindex="-1" title="ล้างค่า" aria-label="ล้างค่า">&times;</button>
+                    </div>
                     <div id="bw-other-cln-results" class="search-results hidden"></div>
                   </div>
                   <div class="form-group search-wrap" id="bw-other-sub-wrap">
@@ -490,6 +493,7 @@ export async function mountBookingWidget(container, options = {}) {
 
   // Smart Combobox elements
   const elOtherCln = root.querySelector('#bw-other-cln-input');
+  const elOtherClnClear = root.querySelector('#bw-other-cln-clear');
   const elOtherClnResults = root.querySelector('#bw-other-cln-results');
   const elOtherSub = root.querySelector('#bw-other-sub-input');
   const elOtherSubLabel = root.querySelector('#bw-other-sub-label');
@@ -979,10 +983,15 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherClnResults.classList.remove('hidden');
   }
 
+  function syncOtherClnClearBtn() {
+    elOtherClnClear.classList.toggle('hidden', !elOtherCln.value);
+  }
+
   function chooseEntryClinic(choice) {
     state.entryClinic = choice;
     state.entrySubItem = null;
     elOtherCln.value = `${choice.shortCode || choice.cln} - ${choice.name}`;
+    syncOtherClnClearBtn();
     elOtherClnResults.classList.add('hidden');
     elOtherSub.value = '';
     elOtherSubResults.classList.add('hidden');
@@ -1025,8 +1034,24 @@ export async function mountBookingWidget(container, options = {}) {
 
   elOtherCln.addEventListener('input', () => {
     state.entryClinic = null;
+    syncOtherClnClearBtn();
     renderClinicDropdown(buildClinicChoices(elOtherCln.value));
   });
+
+  elOtherClnClear.onclick = () => {
+    state.entryClinic = null;
+    state.entrySubItem = null;
+    elOtherCln.value = '';
+    syncOtherClnClearBtn();
+    elOtherClnResults.classList.add('hidden');
+    elOtherSubLabel.textContent = 'รายการ LAB / X-RAY';
+    elOtherSub.value = '';
+    elOtherSub.disabled = true;
+    elOtherSub.placeholder = 'เลือก 7 หรือ 8 ก่อน';
+    elOtherSubResults.classList.add('hidden');
+    elEntryLabBar.classList.add('hidden');
+    elOtherCln.focus();
+  };
 
   elOtherCln.addEventListener('keydown', (e) => {
     const isOpen = !elOtherClnResults.classList.contains('hidden');
@@ -1375,6 +1400,7 @@ export async function mountBookingWidget(container, options = {}) {
     } else {
       state.entryClinic = null;
       elOtherCln.value = '';
+      syncOtherClnClearBtn();
       elOtherSub.disabled = true;
       elEntryLabBar.classList.add('hidden');
       elOtherCln.focus();
@@ -3368,6 +3394,7 @@ export async function mountBookingWidget(container, options = {}) {
     elChkIncludeMain.checked = true;
     root.querySelector('#bw-main-desc-wrap').classList.remove('hidden');
     elOtherCln.value = '';
+    syncOtherClnClearBtn();
     elOtherSub.value = '';
     elOtherSub.disabled = true;
     elOtherDetail.value = '';

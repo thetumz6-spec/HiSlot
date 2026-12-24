@@ -2162,13 +2162,13 @@ body.cockpit-page {
   padding: 0.3rem 0.62rem;
   border-radius: 8px;
   border: 1.5px solid #cbd5e1;
-  background: #f8fafc;
-  color: #1e293b;
+  background: #ffffff;
+  color: #475569;
   font-family: inherit;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
   white-space: nowrap;
 }
 .cockpit-clinic-code {
@@ -2176,92 +2176,39 @@ body.cockpit-page {
   font-weight: 700;
   padding: 0.06rem 0.34rem;
   border-radius: 5px;
-  background: #e2e8f0;
-  color: #334155;
-  transition: all 0.14s ease;
+  background: #f1f5f9;
+  color: #64748b;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
-
-/* Pastel cycle: 1=ฟ้า, 2=เขียว, 3=ชมพู, 4=เหลือง */
-.cockpit-clinic-btn:nth-child(4n + 1) {
-  background: #e0f2fe;
+.cockpit-clinic-btn:not(.active):hover {
+  background: #f0f9ff;
   border-color: #7dd3fc;
-  color: #075985;
+  color: #0f172a;
+  transform: translateY(-1px);
 }
-.cockpit-clinic-btn:nth-child(4n + 1) .cockpit-clinic-code {
-  background: #bae6fd;
+.cockpit-clinic-btn:not(.active):hover .cockpit-clinic-code {
+  background: #e0f2fe;
   color: #0369a1;
 }
-.cockpit-clinic-btn:nth-child(4n + 1):hover {
-  background: #bae6fd;
-  border-color: #38bdf8;
-}
-.cockpit-clinic-btn:nth-child(4n + 1).active {
+
+/* Active selected clinic: high-contrast primary fill + check icon + glow ring */
+.cockpit-clinic-btn.active {
   background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
   border-color: #0369a1;
   color: #ffffff;
-  box-shadow: 0 2px 7px rgba(2, 132, 199, 0.32);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.28), 0 3px 8px rgba(2, 132, 199, 0.34);
 }
-
-.cockpit-clinic-btn:nth-child(4n + 2) {
-  background: #dcfce7;
-  border-color: #86efac;
-  color: #166534;
+.cockpit-clinic-btn.active::before {
+  content: '✓';
+  font-size: 0.78rem;
+  font-weight: 900;
+  line-height: 1;
 }
-.cockpit-clinic-btn:nth-child(4n + 2) .cockpit-clinic-code {
-  background: #bbf7d0;
-  color: #15803d;
+.cockpit-clinic-btn.active:hover {
+  background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+  border-color: #075985;
 }
-.cockpit-clinic-btn:nth-child(4n + 2):hover {
-  background: #bbf7d0;
-  border-color: #4ade80;
-}
-.cockpit-clinic-btn:nth-child(4n + 2).active {
-  background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
-  border-color: #15803d;
-  color: #ffffff;
-  box-shadow: 0 2px 7px rgba(22, 163, 74, 0.32);
-}
-
-.cockpit-clinic-btn:nth-child(4n + 3) {
-  background: #fce7f3;
-  border-color: #f9a8d4;
-  color: #9d174d;
-}
-.cockpit-clinic-btn:nth-child(4n + 3) .cockpit-clinic-code {
-  background: #fbcfe8;
-  color: #be185d;
-}
-.cockpit-clinic-btn:nth-child(4n + 3):hover {
-  background: #fbcfe8;
-  border-color: #f472b6;
-}
-.cockpit-clinic-btn:nth-child(4n + 3).active {
-  background: linear-gradient(180deg, #ec4899 0%, #db2777 100%);
-  border-color: #be185d;
-  color: #ffffff;
-  box-shadow: 0 2px 7px rgba(219, 39, 119, 0.32);
-}
-
-.cockpit-clinic-btn:nth-child(4n + 4) {
-  background: #fef9c3;
-  border-color: #fde047;
-  color: #854d0e;
-}
-.cockpit-clinic-btn:nth-child(4n + 4) .cockpit-clinic-code {
-  background: #fef08a;
-  color: #a16207;
-}
-.cockpit-clinic-btn:nth-child(4n + 4):hover {
-  background: #fef08a;
-  border-color: #facc15;
-}
-.cockpit-clinic-btn:nth-child(4n + 4).active {
-  background: linear-gradient(180deg, #eab308 0%, #ca8a04 100%);
-  border-color: #a16207;
-  color: #ffffff;
-  box-shadow: 0 2px 7px rgba(202, 138, 4, 0.32);
-}
-
 .cockpit-clinic-btn.active .cockpit-clinic-code {
   background: rgba(255, 255, 255, 0.24);
   color: #ffffff;
@@ -2568,6 +2515,35 @@ body.cockpit-page {
 .cockpit-order-entry .form-control {
   padding: 0.34rem 0.55rem;
   font-size: 0.86rem;
+}
+.input-clear-wrap {
+  position: relative;
+}
+.input-clear-wrap .form-control {
+  padding-right: 1.85rem;
+}
+.input-clear-btn {
+  position: absolute;
+  right: 0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: #e2e8f0;
+  color: #475569;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  font-size: 0.88rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.input-clear-btn:hover {
+  background: #cbd5e1;
+  color: #0f172a;
 }
 .cockpit-basket-section {
   flex: 1;
