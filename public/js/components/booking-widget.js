@@ -334,11 +334,11 @@ export async function mountBookingWidget(container, options = {}) {
             <div class="cal-view-mode-bar" role="group" aria-label="เลือกการแสดงนัดในปฏิทินและรายชื่อ">
               <label class="upcoming-chk-opt ${state.dayViewMode === 'all' ? 'active' : ''}" title="แสดงทั้งนัด Slot และนัดปกติ">
                 <input type="checkbox" name="bw-day-view-mode" value="all" ${state.dayViewMode === 'all' ? 'checked' : ''}>
-                <span>ทั้งหมด</span>
+                <span id="cal-mode-lbl-all">ทั้งหมด</span>
               </label>
               <label class="upcoming-chk-opt ${state.dayViewMode === 'slot_only' ? 'active' : ''}" title="แสดงเฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น">
                 <input type="checkbox" name="bw-day-view-mode" value="slot_only" ${state.dayViewMode === 'slot_only' ? 'checked' : ''}>
-                <span>เฉพาะ Slot</span>
+                <span id="cal-mode-lbl-slot">เฉพาะ Slot</span>
               </label>
             </div>
 
@@ -656,6 +656,8 @@ export async function mountBookingWidget(container, options = {}) {
 
     const dailyQuota = data.dailyQuota || 80;
     const htmlParts = [];
+    let quarterSlotTotal = 0;
+    let quarterAllTotal = 0;
 
     for (let offset = state.calQuarterOffset; offset < state.calQuarterOffset + 3; offset++) {
       const mDate = new Date(sYear, sMon - 1 + offset, 1);
@@ -667,6 +669,8 @@ export async function mountBookingWidget(container, options = {}) {
       const firstDow = mDate.getDay();
 
       let monthTotal = 0;
+      let monthSlotTotal = 0;
+      let monthNormalTotal = 0;
       let hasSelected = false;
       const dayCells = [];
 
@@ -688,6 +692,10 @@ export async function mountBookingWidget(container, options = {}) {
         const visibleNormal = showNormal ? normal : 0;
         const visibleTotal = slotted + visibleNormal;
         monthTotal += visibleTotal;
+        monthSlotTotal += slotted;
+        monthNormalTotal += visibleNormal;
+        quarterSlotTotal += slotted;
+        quarterAllTotal += total;
         const ptCnt = data.patientDates?.[ymd] || 0;
         const ptInfo = data.patientDateDetails?.[ymd] || null;
         const hasPtSlot = Boolean(ptInfo && ptInfo.slotCnt > 0);
@@ -755,11 +763,19 @@ export async function mountBookingWidget(container, options = {}) {
         `);
       }
 
+      const monthSumParts = [];
+      if (monthSlotTotal > 0) {
+        monthSumParts.push(`<span class="cal-month-sum is-slot" title="นัด Slot ในเดือนนี้">Slot ${monthSlotTotal.toLocaleString()}</span>`);
+      }
+      if (monthNormalTotal > 0) {
+        monthSumParts.push(`<span class="cal-month-sum is-normal" title="นัดปกติในเดือนนี้">ปกติ ${monthNormalTotal.toLocaleString()}</span>`);
+      }
+
       htmlParts.push(`
         <div class="cal-month-card ${hasSelected ? 'has-selected' : ''}" data-month="${ymKey}">
           <div class="cal-month-head">
             <span class="cal-month-name">${THAI_MONTHS_FULL[moIdx]} ${y + 543}</span>
-            ${monthTotal > 0 ? `<span class="cal-month-sum">${monthTotal.toLocaleString()} ราย</span>` : ''}
+            ${monthSumParts.length ? `<span class="cal-month-sums">${monthSumParts.join('')}</span>` : ''}
           </div>
           <div class="cal-weekdays">
             <span>อา</span><span>จ</span><span>อ</span><span>พ</span><span>พฤ</span><span>ศ</span><span>ส</span>
@@ -768,6 +784,11 @@ export async function mountBookingWidget(container, options = {}) {
         </div>
       `);
     }
+
+    const calLblAll = root.querySelector('#cal-mode-lbl-all');
+    const calLblSlot = root.querySelector('#cal-mode-lbl-slot');
+    if (calLblAll) calLblAll.textContent = `ทั้งหมด (${quarterAllTotal.toLocaleString()})`;
+    if (calLblSlot) calLblSlot.textContent = `เฉพาะ Slot (${quarterSlotTotal.toLocaleString()})`;
 
     monthsEl.innerHTML = htmlParts.join('');
     monthsEl.querySelectorAll('[data-cal-date]').forEach(btn => {
@@ -2738,7 +2759,7 @@ export async function mountBookingWidget(container, options = {}) {
       elBtnShowAll.textContent = `แสดง${modeLabel} (${modeScopedPatients.length})`;
     } else {
       root.querySelector('#bw-day-pts-title').textContent =
-        `รายชื่อวันนัด (Slot ${slotDayCount} | ปกติ ${normalDayCount})`;
+        `รายชื่อนัดวันนี้ (Slot ${slotDayCount} | ปกติ ${normalDayCount})`;
       elBtnShowAll.className = 'btn btn-sm btn-primary';
       elBtnShowAll.textContent = `แสดง${modeLabel} (${modeScopedPatients.length})`;
     }
