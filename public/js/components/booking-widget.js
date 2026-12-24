@@ -182,6 +182,7 @@ export async function mountBookingWidget(container, options = {}) {
     allowOtherClinicBooking: false,
     patient: null,
     patientAppointments: [],
+    patientAllAppointments: [], // upcoming + past 3 months
     visit: null,
     selectedCln: '',
     resolvedClinicLabel: initialCln || '',
@@ -210,6 +211,7 @@ export async function mountBookingWidget(container, options = {}) {
     userEditedDesc: false,
     upcomingTable: null,
     upcomingScope: 'clinic', // 'all' | 'clinic'
+    upcomingTimeRange: 'upcoming', // 'upcoming' | 'past3m'
     mockDayData: isAdmin && new URLSearchParams(window.location.search).get('mock') === '1',
     selectedBasketKey: null, // 'main' | String(uid)
   };
@@ -371,15 +373,27 @@ export async function mountBookingWidget(container, options = {}) {
               <!-- Panel 2: Patient's All Appointments -->
               <div id="bw-panel-upcoming" class="cockpit-tab-panel">
                 <div class="cockpit-panel-toolbar">
-                  <div class="upcoming-scope-radios" id="bw-upcoming-scope-group" role="radiogroup" aria-label="กรองรายการนัด">
-                    <label class="upcoming-radio-opt">
-                      <input type="radio" name="bw-upcoming-scope" value="all">
-                      <span id="bw-upcoming-lbl-all">นัดทั้งหมด</span>
-                    </label>
-                    <label class="upcoming-radio-opt active">
-                      <input type="radio" name="bw-upcoming-scope" value="clinic" checked>
-                      <span id="bw-upcoming-lbl-clinic">นัดคลินิกนี้</span>
-                    </label>
+                  <div class="upcoming-filter-bar">
+                    <div class="upcoming-scope-radios" id="bw-upcoming-scope-group" role="radiogroup" aria-label="กรองคลินิก">
+                      <label class="upcoming-radio-opt">
+                        <input type="radio" name="bw-upcoming-scope" value="all">
+                        <span id="bw-upcoming-lbl-all">นัดทั้งหมด</span>
+                      </label>
+                      <label class="upcoming-radio-opt active">
+                        <input type="radio" name="bw-upcoming-scope" value="clinic" checked>
+                        <span id="bw-upcoming-lbl-clinic">นัดคลินิกนี้</span>
+                      </label>
+                    </div>
+                    <div class="upcoming-time-checks" id="bw-upcoming-time-group" role="group" aria-label="ช่วงเวลารายการนัด">
+                      <label class="upcoming-chk-opt active" title="แสดงเฉพาะรายการนัดที่ยังไม่มาถึง (ตั้งแต่วันนี้เป็นต้นไป)">
+                        <input type="checkbox" name="bw-upcoming-time" value="upcoming" checked>
+                        <span id="bw-time-lbl-upcoming">นัดที่ยังไม่มาถึง</span>
+                      </label>
+                      <label class="upcoming-chk-opt" title="แสดงรายการนัดที่ยังไม่มาถึง ร่วมกับนัดที่ผ่านมาแล้วภายใน 3 เดือนย้อนหลัง">
+                        <input type="checkbox" name="bw-upcoming-time" value="past3m">
+                        <span id="bw-time-lbl-past3m">รวมผ่านมา 3 เดือนย้อนหลัง</span>
+                      </label>
+                    </div>
                   </div>
                   <span class="text-sm text-muted">คลิกเพื่อดูและพิมพ์ใบนัด PDF</span>
                 </div>
@@ -2892,9 +2906,10 @@ export async function mountBookingWidget(container, options = {}) {
       card.classList.remove('hidden');
       const clinicLabel = state.resolvedClinicLabel || elCln.value || '';
       const dctLabel = state.resolvedDctText || initialDct || '';
-      const allAppts = (data.upcomingAppointments || []).filter(r => String(r.fudate || '') >= todayYmd);
-      state.patientAppointments = allAppts;
-      const upcomingOnly = allAppts;
+      const allAppts3m = data.upcomingAppointments || [];
+      const upcomingOnly = allAppts3m.filter(r => String(r.fudate || '') >= todayYmd);
+      state.patientAllAppointments = allAppts3m;
+      state.patientAppointments = upcomingOnly;
       const upCount = upcomingOnly.length;
 
       card.innerHTML = `
@@ -2937,7 +2952,8 @@ export async function mountBookingWidget(container, options = {}) {
 
       const upTitle = root.querySelector('#bw-upcoming-title');
       if (upTitle) {
-        upTitle.textContent = `รายการนัดของ HN ${data.patient.hn} (${allAppts.length} รายการ)`;
+        const initCount = state.upcomingTimeRange === 'past3m' ? allAppts3m.length : upcomingOnly.length;
+        upTitle.textContent = `รายการนัดของ HN ${data.patient.hn} (${initCount} รายการ)`;
       }
 
       updateUpcomingFilterUI();
@@ -3228,14 +3244,28 @@ export async function mountBookingWidget(container, options = {}) {
   }
 
   function updateUpcomingFilterUI() {
-    const allRows = state.patientAppointments || [];
-    const clinicRows = allRows.filter(isRowInCurrentClinic);
+    const all3mRows = state.patientAllAppointments || [];
+    const upcomingOnlyRows = all3mRows.filter(r => !isPastAppointmentDate(r.fudate));
+    const timeFilteredRows = state.upcomingTimeRange === 'past3m' ? all3mRows : upcomingOnlyRows;
+    const clinicRows = timeFilteredRows.filter(isRowInCurrentClinic);
     const clnName = getCurrentClinicShortName();
 
     const lblAll = root.querySelector('#bw-upcoming-lbl-all');
     const lblCln = root.querySelector('#bw-upcoming-lbl-clinic');
-    if (lblAll) lblAll.textContent = `นัดทั้งหมด (${allRows.length})`;
+    if (lblAll) lblAll.textContent = `นัดทั้งหมด (${timeFilteredRows.length})`;
     if (lblCln) lblCln.textContent = `นัดคลินิก ${clnName} (${clinicRows.length})`;
+
+    const lblTimeUpcoming = root.querySelector('#bw-time-lbl-upcoming');
+    const lblTimePast3m = root.querySelector('#bw-time-lbl-past3m');
+    if (lblTimeUpcoming) lblTimeUpcoming.textContent = `นัดที่ยังไม่มาถึง (${upcomingOnlyRows.length})`;
+    if (lblTimePast3m) lblTimePast3m.textContent = `รวมผ่านมา 3 เดือนย้อนหลัง (${all3mRows.length})`;
+
+    if (state.patient) {
+      const upTitle = root.querySelector('#bw-upcoming-title');
+      if (upTitle) {
+        upTitle.textContent = `รายการนัดของ HN ${state.patient.hn} (${timeFilteredRows.length} รายการ)`;
+      }
+    }
 
     root.querySelectorAll('#bw-upcoming-scope-group .upcoming-radio-opt').forEach((lbl) => {
       const inp = lbl.querySelector('input[type="radio"]');
@@ -3245,8 +3275,16 @@ export async function mountBookingWidget(container, options = {}) {
       lbl.classList.toggle('active', isActive);
     });
 
+    root.querySelectorAll('#bw-upcoming-time-group .upcoming-chk-opt').forEach((lbl) => {
+      const inp = lbl.querySelector('input[type="checkbox"]');
+      if (!inp) return;
+      const isActive = inp.value === state.upcomingTimeRange;
+      inp.checked = isActive;
+      lbl.classList.toggle('active', isActive);
+    });
+
     if (state.patient) {
-      renderUpcomingTable(state.upcomingScope === 'clinic' ? clinicRows : allRows);
+      renderUpcomingTable(state.upcomingScope === 'clinic' ? clinicRows : timeFilteredRows);
     }
   }
 
@@ -3258,6 +3296,17 @@ export async function mountBookingWidget(container, options = {}) {
     });
   });
 
+  root.querySelectorAll('input[name="bw-upcoming-time"]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) {
+        state.upcomingTimeRange = chk.value;
+      } else {
+        state.upcomingTimeRange = chk.value === 'past3m' ? 'upcoming' : 'past3m';
+      }
+      updateUpcomingFilterUI();
+    });
+  });
+
   function renderUpcomingTable(rows) {
     const target = root.querySelector('#bw-upcoming-table');
     if (state.upcomingTable) {
@@ -3265,25 +3314,27 @@ export async function mountBookingWidget(container, options = {}) {
       state.upcomingTable = null;
     }
     if (!rows.length) {
+      const rangeSuffix = state.upcomingTimeRange === 'past3m' ? ' (รวม 3 เดือนย้อนหลัง)' : ' (ที่ยังไม่มาถึง)';
       const emptyMsg = state.upcomingScope === 'clinic'
-        ? `ยังไม่มีรายการนัดของคลินิก ${escapeHtml(getCurrentClinicShortName())} สำหรับผู้ป่วยรายนี้`
-        : 'ยังไม่มีรายการนัดของผู้ป่วยรายนี้';
+        ? `ยังไม่มีรายการนัดของคลินิก ${escapeHtml(getCurrentClinicShortName())}${rangeSuffix} สำหรับผู้ป่วยรายนี้`
+        : `ยังไม่มีรายการนัด${rangeSuffix}ของผู้ป่วยรายนี้`;
       target.innerHTML = `<div class="text-muted text-sm">${emptyMsg}</div>`;
       return;
     }
+    const sortDir = state.upcomingTimeRange === 'past3m' ? 'desc' : 'asc';
     const sortedRows = [...rows].sort((a, b) => {
       const da = String(a.fudate || '').slice(0, 10);
       const db = String(b.fudate || '').slice(0, 10);
-      if (da !== db) return da < db ? -1 : 1;
+      if (da !== db) return sortDir === 'desc' ? (da > db ? -1 : 1) : (da < db ? -1 : 1);
       const ta = Number(a.futime || 0);
       const tb = Number(b.futime || 0);
-      if (ta !== tb) return ta - tb;
-      return Number(a.id || 0) - Number(b.id || 0);
+      if (ta !== tb) return sortDir === 'desc' ? (tb - ta) : (ta - tb);
+      return sortDir === 'desc' ? (Number(b.id || 0) - Number(a.id || 0)) : (Number(a.id || 0) - Number(b.id || 0));
     });
     state.upcomingTable = new Tabulator(target, {
       data: sortedRows,
       layout: 'fitDataFill',
-      initialSort: [{ column: 'fudate', dir: 'asc' }],
+      initialSort: [{ column: 'fudate', dir: sortDir }],
       pagination: 'local',
       paginationSize: 8,
       columnDefaults: {
@@ -3292,8 +3343,12 @@ export async function mountBookingWidget(container, options = {}) {
       },
       rowFormatter: (row) => {
         const el = row.getElement();
-        el.classList.remove('appt-row-arrived', 'appt-row-slot', 'appt-row-overdue', 'appt-row-legacy');
-        el.classList.add(getAppointmentRowClass(row.getData()));
+        const rowData = row.getData();
+        el.classList.remove('appt-row-arrived', 'appt-row-slot', 'appt-row-overdue', 'appt-row-legacy', 'appt-row-past');
+        el.classList.add(getAppointmentRowClass(rowData));
+        if (isPastAppointmentDate(rowData.fudate)) {
+          el.classList.add('appt-row-past');
+        }
       },
       columns: [
         {
@@ -3487,7 +3542,7 @@ export async function mountBookingWidget(container, options = {}) {
     root.querySelector('#bw-panel-upcoming')?.classList.toggle('hidden', isDay);
     if (!isDay && state.upcomingTable) {
       setTimeout(() => {
-        state.upcomingTable?.setSort('fudate', 'asc');
+        state.upcomingTable?.setSort('fudate', state.upcomingTimeRange === 'past3m' ? 'desc' : 'asc');
         state.upcomingTable?.redraw(true);
       }, 20);
     }

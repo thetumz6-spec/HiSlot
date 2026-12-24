@@ -143,8 +143,8 @@ export default async function oappRoutes(fastify) {
         null;
     }
 
-    // All appointments for this patient with clinic name resolved from hi.cln + slot owner clinic
-    const allApptRows = await query(
+    // Appointments for this patient (upcoming + past 3 months) with clinic name resolved from hi.cln + slot owner clinic
+    const allApptRowsDesc = await query(
       `SELECT o.id, o.vn, o.hn, o.cln, o.dct, o.dscrptn,
               DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.futime, o.fuok, o.slot_id,
               o.comname,
@@ -165,14 +165,16 @@ export default async function oappRoutes(fastify) {
        LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
                             AND BINARY c_pfx.cln = CONCAT(LEFT(o.cln, 1), '0100')
        WHERE o.hn = ?
-         AND o.fudate >= CURDATE()
-       ORDER BY o.fudate ASC, o.futime ASC, o.id ASC
-       LIMIT 100`,
+         AND o.fudate >= DATE_SUB(CURDATE(), INTERVAL 3 MONTH)
+       ORDER BY o.fudate DESC, o.futime DESC, o.id DESC
+       LIMIT 300`,
       [hn]
     );
+    const allApptRows = [...allApptRowsDesc].reverse();
 
     const todayYmd = getTodayYmd();
     const upcomingCount = allApptRows.filter(r => r.fudate >= todayYmd).length;
+    const past3mCount = allApptRows.filter(r => r.fudate < todayYmd).length;
     const dctMap = await resolveDctNameMap(allApptRows.map(r => r.dct));
 
     const p = ptRows[0];
@@ -202,6 +204,7 @@ export default async function oappRoutes(fastify) {
       incomingCln,
       resolvedClinic,
       upcomingCount,
+      past3mCount,
       upcomingAppointments: allApptRows.map(r => {
         const dctCode = String(r.dct || '').trim();
         const resolvedDct = dctMap.get(dctCode);
