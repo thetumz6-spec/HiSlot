@@ -11,7 +11,7 @@ const WEEKDAYS = [
   { id: '7', label: 'อา' },
 ];
 
-const PRESET_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00'];
+const PRESET_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '11:00'];
 
 function splitCsv(str) {
   return String(str || '')
@@ -351,6 +351,63 @@ export async function renderSlotSetupView(container) {
     attachEnterFocus(backdrop);
     attach24hTimeInputs(backdrop);
 
+    // Auto-sync start/end time changes into slot_label and note_template (both initially and on edit)
+    const elStart = backdrop.querySelector('#sm-start');
+    const elEnd = backdrop.querySelector('#sm-end');
+    const elLabel = backdrop.querySelector('#sm-label');
+    const elNote = backdrop.querySelector('#sm-note');
+    const elBreak = backdrop.querySelector('#sm-break');
+    let lastStart = normalize24hTime(String(d.start_time || '').slice(0, 5), '09:00');
+    let lastEnd = normalize24hTime(String(d.end_time || '').slice(0, 5), '10:00');
+
+    function isCompleteTimeInput(val) {
+      return /^\d{1,2}[:.]\d{2}$/.test(String(val || '').trim());
+    }
+
+    function syncTimeToLabelAndNote({ forceNote = false, fromTyping = false } = {}) {
+      if (fromTyping && !isCompleteTimeInput(elStart.value)) return;
+      const newStart = normalize24hTime(elStart.value, lastStart);
+      const newEnd = isCompleteTimeInput(elEnd.value) || !fromTyping
+        ? normalize24hTime(elEnd.value, lastEnd)
+        : lastEnd;
+      const oldStartDot = lastStart.replace(':', '.');
+      const newStartDot = newStart.replace(':', '.');
+
+      const curLabel = elLabel.value.trim();
+      const prevAutoLabel = `${lastStart} - ${lastEnd}`;
+      if (!curLabel || curLabel === prevAutoLabel || /^\d{2}:\d{2}\s*-\s*\d{2}:\d{2}$/.test(curLabel)) {
+        elLabel.value = `${newStart} - ${newEnd}`;
+      }
+
+      if (!elBreak.checked && (forceNote || newStart !== lastStart)) {
+        const curNote = elNote.value;
+        if (!curNote.trim()) {
+          elNote.value = `นัดตรวจตามเวลา ${newStartDot} (กรุณามาตรงเวลานัดหมาย)`;
+        } else if (curNote.includes(oldStartDot) && oldStartDot !== newStartDot) {
+          elNote.value = curNote.replaceAll(oldStartDot, newStartDot);
+        } else if (curNote.includes(lastStart) && lastStart !== newStart) {
+          elNote.value = curNote.replaceAll(lastStart, newStart);
+        } else if (/\b\d{1,2}\.\d{2}\b/.test(curNote)) {
+          elNote.value = curNote.replace(/\b\d{1,2}\.\d{2}\b/, newStartDot);
+        } else if (/\b\d{1,2}:\d{2}\b/.test(curNote)) {
+          elNote.value = curNote.replace(/\b\d{1,2}:\d{2}\b/, newStart);
+        }
+      }
+
+      lastStart = newStart;
+      lastEnd = newEnd;
+    }
+
+    // Sync immediately on open so note_template always matches initial เวลาเริ่ม (24 ชม.)
+    syncTimeToLabelAndNote({ forceNote: true });
+
+    elStart.addEventListener('input', () => syncTimeToLabelAndNote({ forceNote: true, fromTyping: true }));
+    elStart.addEventListener('change', () => syncTimeToLabelAndNote({ forceNote: true }));
+    elStart.addEventListener('blur', () => syncTimeToLabelAndNote({ forceNote: true }));
+    elEnd.addEventListener('input', () => syncTimeToLabelAndNote({ fromTyping: true }));
+    elEnd.addEventListener('change', () => syncTimeToLabelAndNote());
+    elEnd.addEventListener('blur', () => syncTimeToLabelAndNote());
+
     // Day tag toggles
     backdrop.querySelectorAll('#sm-days-tags [data-day]').forEach(btn => {
       btn.onclick = () => {
@@ -420,8 +477,9 @@ export async function renderSlotSetupView(container) {
     backdrop.querySelector('#sm-close').onclick = close;
     backdrop.querySelector('#sm-cancel').onclick = close;
     backdrop.querySelector('#sm-save').onclick = async () => {
-      const sTime = normalize24hTime(backdrop.querySelector('#sm-start').value, '09:00');
-      const eTime = normalize24hTime(backdrop.querySelector('#sm-end').value, '10:00');
+      syncTimeToLabelAndNote();
+      const sTime = normalize24hTime(elStart.value, '09:00');
+      const eTime = normalize24hTime(elEnd.value, '10:00');
       const daysArr = WEEKDAYS.map(w => w.id).filter(id => selectedDays.has(id));
       const body = {
         cln: currentCln,

@@ -1560,6 +1560,20 @@ html[data-font-scale="200"] .booking-split {
   background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
   box-shadow: 0 3px 10px rgba(220, 38, 38, 0.25);
 }
+.cal12-header .day-countdown-hero {
+  display: flex;
+  width: 100%;
+  padding: 0.34rem 0.65rem;
+  border-radius: 8px;
+  margin-top: 0.4rem;
+  margin-bottom: 0;
+}
+.cal12-header .day-countdown-hero.hidden {
+  display: none;
+}
+.cal12-header .day-countdown-num {
+  font-size: 1.2rem;
+}
 .day-countdown-num {
   font-size: 1.55rem;
   font-weight: 900;
@@ -4432,6 +4446,320 @@ html[data-font-scale="150"] .cockpit-order-footer {
 }
 @media (max-width: 580px) {
   .clinic-pick-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== INTERACTIVE GUIDED TOUR (SPOTLIGHT + POINTING ARROW) ==================== */
+.htour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  pointer-events: none;
+}
+
+.htour-backdrop {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.htour-spotlight {
+  position: fixed;
+  border-radius: 10px;
+  border: 2.5px solid #38bdf8;
+  box-shadow:
+    0 0 0 9999px rgba(15, 23, 42, 0.58),
+    0 0 0 5px rgba(56, 189, 248, 0.32),
+    0 12px 30px rgba(0, 0, 0, 0.25);
+  transition: top 0.26s ease, left 0.26s ease, width 0.26s ease, height 0.26s ease, opacity 0.2s ease;
+  pointer-events: none;
+  animation: htourPulse 2s ease-in-out infinite;
+}
+
+@keyframes htourPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 9999px rgba(15, 23, 42, 0.58),
+      0 0 0 4px rgba(56, 189, 248, 0.35),
+      0 12px 30px rgba(0, 0, 0, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 0 9999px rgba(15, 23, 42, 0.58),
+      0 0 0 9px rgba(56, 189, 248, 0.16),
+      0 12px 30px rgba(0, 0, 0, 0.25);
+  }
+}
+
+.htour-popover {
+  position: fixed;
+  width: 390px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 14px;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.34);
+  padding: 1rem 1.1rem 0.9rem;
+  pointer-events: auto;
+  z-index: 9995;
+  transition: top 0.24s ease, left 0.24s ease, opacity 0.18s ease;
+}
+
+.htour-arrow {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  transform: rotate(45deg);
+  z-index: -1;
+}
+
+.htour-arrow.is-bottom {
+  top: -8px;
+  margin-left: -7px;
+  border-right: none;
+  border-bottom: none;
+}
+
+.htour-arrow.is-top {
+  bottom: -8px;
+  margin-left: -7px;
+  border-left: none;
+  border-top: none;
+}
+
+.htour-arrow.is-right {
+  left: -8px;
+  margin-top: -7px;
+  border-top: none;
+  border-right: none;
+}
+
+.htour-arrow.is-left {
+  right: -8px;
+  margin-top: -7px;
+  border-bottom: none;
+  border-left: none;
+}
+
+.htour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.htour-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+}
+
+.htour-close {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0.1rem 0.35rem;
+  border-radius: 6px;
+}
+
+.htour-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.htour-progress-track {
+  width: 100%;
+  height: 4px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 0.65rem;
+}
+
+.htour-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #16a34a);
+  transition: width 0.25s ease;
+}
+
+.htour-title {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #0f2544;
+  line-height: 1.35;
+}
+
+.htour-body {
+  font-size: 0.87rem;
+  line-height: 1.6;
+  color: #334155;
+  margin-bottom: 0.85rem;
+}
+
+.htour-body kbd {
+  display: inline-block;
+  padding: 0.05rem 0.38rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  color: #0f2544;
+}
+
+.htour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.htour-step-count {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.htour-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.htour-btn {
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.36rem 0.72rem;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.htour-btn-ghost {
+  background: transparent;
+  color: #64748b;
+}
+.htour-btn-ghost:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.htour-btn-outline {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.htour-btn-outline:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.htour-btn-primary {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+.htour-btn-primary:hover {
+  background: #1e40af;
+}
+.htour-btn-primary.is-finish {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+.htour-btn-primary.is-finish:hover {
+  background: #15803d;
+}
+
+/* Tour Launcher Modal Cards */
+.htour-launch-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.htour-launch-card {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 0.8rem;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.12s;
+}
+
+.htour-launch-card:hover {
+  border-color: #3b82f6;
+  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.1);
+  transform: translateY(-1px);
+}
+
+.htour-launch-card.is-primary {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.htour-launch-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.htour-launch-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #0f2544;
+  line-height: 1.25;
+}
+
+.htour-launch-desc {
+  font-size: 0.76rem;
+  color: #64748b;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.htour-launch-go {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffffff;
+  background: #1d4ed8;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 580px) {
+  .htour-launch-grid {
     grid-template-columns: 1fr;
   }
 }

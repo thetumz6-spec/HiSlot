@@ -4,6 +4,7 @@ import { mountBookingWidget } from './components/booking-widget.js';
 import { renderSlotSetupView } from './views/slot-setup.js';
 import { renderSettingsView } from './views/settings.js';
 import { openExecutiveReportModal } from './components/executive-report-modal.js';
+import { openTourLauncher } from './components/guided-tour.js';
 
 let currentUser = null;
 let defaultDctFormat = '4';
@@ -92,6 +93,16 @@ async function boot() {
     execReportBtn.onclick = () => openExecutiveReportModal({
       cln: localStorage.getItem('hislot_dash_cln') || 'ALL',
       isAdmin: Boolean(currentUser?.isAdmin),
+    });
+  }
+
+  const startTourBtn = document.getElementById('btn-start-tour');
+  if (startTourBtn) {
+    startTourBtn.onclick = () => openTourLauncher({
+      currentView,
+      navigate,
+      getCurrentView: () => currentView,
+      isLegacyMode: false,
     });
   }
 

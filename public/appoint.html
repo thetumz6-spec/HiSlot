@@ -18,6 +18,13 @@
       </div>
     </div>
     <div class="topbar-right">
+      <button type="button" id="btn-start-tour" class="btn btn-sm btn-outline" style="display:inline-flex; align-items:center; gap:0.35rem; border-color:#38bdf8; color:#0369a1; background:#f0f9ff; font-weight:700;" title="พาทัวร์แนะนำการกรอกและลงนัดทีละขั้นตอน">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+        </svg>
+        <span>พาทัวร์การใช้งาน</span>
+      </button>
       <button type="button" id="btn-open-exec-report" class="btn btn-sm btn-primary" style="display:inline-flex; align-items:center; gap:0.35rem;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <line x1="18" y1="20" x2="18" y2="10"></line>
@@ -48,6 +55,7 @@
     import { api, initFontScale, applyFontScale } from '/js/api.js';
     import { mountBookingWidget } from '/js/components/booking-widget.js';
     import { openExecutiveReportModal } from '/js/components/executive-report-modal.js';
+    import { openTourLauncher } from '/js/components/guided-tour.js';
 
     const params = new URLSearchParams(window.location.search);
     const vn = params.get('vn') || '';
@@ -69,6 +77,11 @@
         cln: cln || 'ALL',
         isAdmin: authChecked ? Boolean(currentUser?.isAdmin) : undefined,
       });
+    }
+
+    const startTourBtn = document.getElementById('btn-start-tour');
+    if (startTourBtn) {
+      startTourBtn.onclick = () => openTourLauncher({ isLegacyMode: true });
     }
 
     let defaultDctFormat = '4';

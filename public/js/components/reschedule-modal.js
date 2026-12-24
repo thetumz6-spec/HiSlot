@@ -1,7 +1,7 @@
 import { api, escapeHtml, formatThaiDate, showToast } from '../api.js';
 import { attachThaiDatePickers } from './thai-datepicker.js';
 
-const DEFAULT_LAB_TIMES = ['07:00', '07:30', '08:00', '08:30', '09:00'];
+const DEFAULT_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '11:00'];
 const PRINT_AFTER_STORAGE_KEY = 'hislot_print_after_save';
 
 function getSavedPrintAfterPref() {
@@ -147,6 +147,7 @@ export function openRescheduleOappModal({
               </div>
 
               <div id="rsm-holiday-alert" class="alert alert-danger hidden" style="margin:0.45rem 0; font-size:0.84rem;"></div>
+              <div id="rsm-conflict-alert" class="alert hidden" style="margin:0.45rem 0; font-size:0.82rem;"></div>
 
               <div class="form-group" style="margin-top:0.5rem;">
                 <label class="form-label">เลือกช่วงเวลา Slot ที่ว่าง</label>
@@ -209,6 +210,7 @@ export function openRescheduleOappModal({
     const elCln = backdrop.querySelector('#rsm-cln');
     const elDate = backdrop.querySelector('#rsm-date');
     const elHoliday = backdrop.querySelector('#rsm-holiday-alert');
+    const elConflict = backdrop.querySelector('#rsm-conflict-alert');
     const elSlotGrid = backdrop.querySelector('#rsm-slot-grid');
     const elDesc = backdrop.querySelector('#rsm-desc');
     const elLabPills = backdrop.querySelector('#rsm-lab-time-pills');
@@ -286,9 +288,6 @@ export function openRescheduleOappModal({
             ${getSiblingBadge(s.itemType)}
             <span class="rsm-item-name">${escapeHtml(s.dscrptn || s.cln)}</span>
             <span class="font-mono rsm-item-time">${escapeHtml(timeDisplay)}</span>
-            <span class="badge ${isMove ? 'badge-success' : 'badge-danger'}" style="font-size:0.7rem;">
-              ${isMove ? 'ย้ายไปด้วย' : 'ลบออก'}
-            </span>
           </label>
         `;
       }).join('');
@@ -297,6 +296,7 @@ export function openRescheduleOappModal({
           const i = Number(chk.dataset.sibIdx);
           local.siblings[i].action = chk.checked ? 'move' : 'delete';
           renderSiblings();
+          renderTargetConflictBanner();
         };
       });
     }
@@ -360,12 +360,106 @@ export function openRescheduleOappModal({
       elLabResults.classList.remove('hidden');
     }
 
+    function parseTimeToMins(t) {
+      if (t === null || t === undefined || t === '') return null;
+      if (typeof t === 'number' && Number.isFinite(t) && t > 0) {
+        const h = Math.floor(t / 100);
+        const m = t % 100;
+        if (h >= 0 && h < 24 && m >= 0 && m < 60) return h * 60 + m;
+      }
+      const str = String(t).trim();
+      const m = str.match(/^(\d{1,2}):(\d{2})/);
+      if (m) return Number(m[1]) * 60 + Number(m[2]);
+      return null;
+    }
+
+    function renderTargetConflictBanner() {
+      if (!elConflict) return;
+      const appts = local.targetDateAppts || [];
+      if (!appts.length) {
+        elConflict.classList.add('hidden');
+        elConflict.innerHTML = '';
+        return;
+      }
+
+      const targetShort = /^[0-9]/.test(String(local.cln || '')) ? String(local.cln).charAt(0) : String(local.cln || '').slice(0, 5);
+      const isSameClinic = (a) => {
+        const c = String(a.cln || '').trim();
+        const sc = String(a.slotCln || '').trim();
+        return sc === local.cln || c === local.cln || (targetShort && c === targetShort);
+      };
+
+      const sameClinic = appts.filter(a => a.itemType === 'CLINIC' && isSameClinic(a));
+      const otherClinics = appts.filter(a => a.itemType === 'CLINIC' && !isSameClinic(a) && String(a.cln || '').trim() !== '0');
+
+      let timeOverlaps = [];
+      if (local.selectedSlot && otherClinics.length) {
+        const sStart = parseTimeToMins(local.selectedSlot.start_time || local.selectedSlot.startShort || local.selectedSlot.futime_int);
+        const sEnd = parseTimeToMins(local.selectedSlot.end_time) || (sStart !== null ? sStart + 60 : null);
+        if (sStart !== null && sEnd !== null) {
+          timeOverlaps = otherClinics.filter(a => {
+            const aMin = parseTimeToMins(a.futimeText || a.futime);
+            return aMin !== null && aMin >= (sStart - 30) && aMin <= sEnd;
+          });
+        }
+      }
+
+      // Check moving sibling LAB/X-RAY duplicates at destination date (when moving to another date)
+      const movingSibIds = new Set(local.siblings.filter(s => s.action === 'move').map(s => Number(s.id)));
+      const dupSibNames = [];
+      if (local.date !== ap.fudate) {
+        const existingOrderMap = new Map(
+          appts
+            .filter(a => !movingSibIds.has(Number(a.id)) && a.cln && a.cln !== '0')
+            .map(a => [String(a.cln).trim(), a.dscrptn || a.cln])
+        );
+        for (const s of local.siblings) {
+          if (s.action !== 'move') continue;
+          const sc = String(s.cln || '').trim();
+          if (existingOrderMap.has(sc)) {
+            dupSibNames.push(s.dscrptn || existingOrderMap.get(sc));
+          }
+        }
+      }
+
+      const parts = [];
+      if (sameClinic.length > 0) {
+        const times = sameClinic.map(a => a.slotLabel || a.futimeText || 'ไม่ระบุเวลา').join(', ');
+        parts.push(`<div><strong>ห้ามย้ายซ้ำคลินิกเดิม!</strong> ผู้ป่วยมีนัดคลินิกนี้ในวันที่ ${escapeHtml(formatThaiDate(local.date))} (${escapeHtml(times)}) อยู่แล้ว</div>`);
+      }
+      if (dupSibNames.length > 0) {
+        parts.push(`<div><strong>รายการร่วมซ้ำในวันปลายทาง:</strong> ${escapeHtml(dupSibNames.join(', '))} (กรุณาเอาติ๊กเลือกออกก่อนย้าย)</div>`);
+      }
+      if (timeOverlaps.length > 0) {
+        const ovList = timeOverlaps.map(a => `${a.clinicName || a.cln} (${a.futimeText || '-'})`).join(', ');
+        parts.push(`<div><strong>⚠ เวลาชนกับ Slot ที่เลือก (${escapeHtml(local.selectedSlot?.slot_label || '')})!</strong> ผู้ป่วยมีนัดคลินิกอื่น: <strong>${escapeHtml(ovList)}</strong></div>`);
+      } else if (otherClinics.length > 0) {
+        const list = otherClinics.map(a => `${a.clinicName || a.cln}${a.futimeText ? ` (${a.futimeText})` : ''}`).join(', ');
+        parts.push(`<div><strong>แจ้งเตือนนัดคลินิกอื่นวันเดียวกัน:</strong> ${escapeHtml(list)}</div>`);
+      }
+
+      if (!parts.length) {
+        elConflict.classList.add('hidden');
+        elConflict.innerHTML = '';
+        return;
+      }
+
+      const hasDanger = sameClinic.length > 0 || dupSibNames.length > 0 || timeOverlaps.length > 0;
+      elConflict.className = `alert ${hasDanger ? 'alert-danger' : 'alert-warning'}`;
+      elConflict.innerHTML = `<div style="display:flex; flex-direction:column; gap:0.2rem;">${parts.join('')}</div>`;
+    }
+
     async function loadSlotsForTarget() {
       if (!local.cln || !local.date) return;
       elSlotGrid.innerHTML = '<div class="text-sm text-muted">กำลังตรวจสอบตาราง Slot ที่ว่าง...</div>';
       elHoliday.classList.add('hidden');
+      elConflict.classList.add('hidden');
       try {
-        const data = await api(`/api/slots/availability?cln=${encodeURIComponent(local.cln)}&date=${encodeURIComponent(local.date)}`);
+        const [data, dayApptsRes] = await Promise.all([
+          api(`/api/slots/availability?cln=${encodeURIComponent(local.cln)}&date=${encodeURIComponent(local.date)}`),
+          api(`/api/oapp/patient/${encodeURIComponent(ap.hn)}/date-appts?date=${encodeURIComponent(local.date)}&excludeId=${encodeURIComponent(ap.id)}`).catch(() => ({ appointments: [] })),
+        ]);
+        local.targetDateAppts = dayApptsRes.appointments || [];
         local.isWorkday = data.isWorkday !== false;
         local.holidayReason = data.isHoliday ? `วันหยุดราชการ: ${data.holidayName}` : 'วันหยุดเสาร์-อาทิตย์';
         const visibleSlots = (data.slots || []).filter(s => !s.is_break);
@@ -382,6 +476,7 @@ export function openRescheduleOappModal({
           elSlotGrid.innerHTML = '<div class="alert alert-warning" style="margin:0;">คลินิกนี้ยังไม่ได้ตั้งค่าตาราง Slot</div>';
           elSave.disabled = true;
           renderLabTimePills();
+          renderTargetConflictBanner();
           return;
         }
 
@@ -393,6 +488,7 @@ export function openRescheduleOappModal({
         renderSlots();
         renderLabTimePills();
         renderSiblings();
+        renderTargetConflictBanner();
       } catch (err) {
         elSlotGrid.innerHTML = `<div class="alert alert-danger" style="margin:0;">${escapeHtml(err.message)}</div>`;
         elSave.disabled = true;
@@ -424,6 +520,7 @@ export function openRescheduleOappModal({
           renderSlots();
           renderLabTimePills();
           renderSiblings();
+          renderTargetConflictBanner();
         };
       });
     }

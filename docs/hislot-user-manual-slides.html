@@ -1,0 +1,1978 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HiSlot — สไลด์คู่มือการใช้งานระบบจัดการนัดผู้ป่วยตามเวลา (Slot Time)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700;800;900&family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #0f2544;
+      --navy-2: #17335c;
+      --blue: #1d4ed8;
+      --sky: #0284c7;
+      --sky-light: #e0f2fe;
+      --indigo: #4f46e5;
+      --indigo-light: #eef2ff;
+      --green: #16a34a;
+      --green-light: #dcfce7;
+      --amber: #d97706;
+      --amber-light: #fef3c7;
+      --red: #dc2626;
+      --red-light: #fee2e2;
+      --pink: #db2777;
+      --pink-light: #fce7f3;
+      --slate-50: #f8fafc;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-300: #cbd5e1;
+      --slate-500: #64748b;
+      --slate-700: #334155;
+      --slate-900: #0f172a;
+      --slide-w: 1280px;
+      --slide-h: 720px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0b1324;
+      font-family: 'Noto Sans Thai', 'Sarabun', 'Segoe UI', Tahoma, sans-serif;
+      color: var(--slate-900);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ================= PRESENTATION STAGE ================= */
+    .stage-wrapper {
+      position: fixed;
+      inset: 0 0 54px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #162442 0%, #09101f 100%);
+    }
+
+    .deck-viewport {
+      width: var(--slide-w);
+      height: var(--slide-h);
+      position: relative;
+      transform-origin: center center;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      width: var(--slide-w);
+      height: var(--slide-h);
+      background: #ffffff;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 36px 46px 28px;
+    }
+
+    .slide.active {
+      display: flex;
+      animation: slideFadeIn 0.25s ease-out;
+    }
+
+    @keyframes slideFadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ================= COMMON SLIDE HEADER & FOOTER ================= */
+    .slide-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid var(--slate-100);
+      flex-shrink: 0;
+    }
+
+    .slide-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--blue);
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+
+    .slide-title {
+      font-size: 29px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.22;
+      letter-spacing: -0.2px;
+    }
+
+    .slide-subtitle {
+      font-size: 15px;
+      color: var(--slate-500);
+      margin-top: 3px;
+      font-weight: 500;
+    }
+
+    .brand-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--slate-50);
+      border: 1px solid var(--slate-200);
+      padding: 7px 14px;
+      border-radius: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand-chip img {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+    }
+
+    .brand-chip-text {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.15;
+    }
+
+    .brand-chip-sub {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--slate-500);
+    }
+
+    .slide-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .slide-foot {
+      margin-top: 12px;
+      padding-top: 8px;
+      border-top: 1px solid var(--slate-100);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--slate-500);
+      flex-shrink: 0;
+    }
+
+    /* ================= LAYOUT UTILITIES ================= */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .grid-2-wide-l { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 22px; }
+    .grid-2-wide-r { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 22px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .flex { display: flex; }
+    .flex-col { display: flex; flex-direction: column; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .gap-1 { gap: 6px; }
+    .gap-2 { gap: 10px; }
+    .gap-3 { gap: 16px; }
+    .flex-1 { flex: 1; min-height: 0; }
+
+    /* ================= CARDS & BADGES ================= */
+    .card {
+      background: #ffffff;
+      border: 1.5px solid var(--slate-200);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 4px 14px rgba(15, 37, 68, 0.04);
+    }
+
+    .card-soft {
+      background: var(--slate-50);
+      border: 1.5px solid var(--slate-200);
+      border-radius: 14px;
+      padding: 15px 18px;
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .pill-navy { background: var(--navy); color: #fff; }
+    .pill-blue { background: #dbeafe; color: #1e40af; }
+    .pill-sky { background: var(--sky-light); color: #0369a1; }
+    .pill-indigo { background: var(--indigo-light); color: #4338ca; }
+    .pill-green { background: var(--green-light); color: #15803d; }
+    .pill-amber { background: var(--amber-light); color: #b45309; }
+    .pill-red { background: var(--red-light); color: #b91c1c; }
+    .pill-pink { background: var(--pink-light); color: #be185d; }
+    .pill-slate { background: var(--slate-100); color: var(--slate-700); }
+
+    kbd {
+      display: inline-block;
+      padding: 2px 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--navy);
+      background: #ffffff;
+      border: 1.5px solid var(--slate-300);
+      border-bottom-width: 3px;
+      border-radius: 6px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--slate-100);
+      color: #0f172a;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 0.9em;
+      font-weight: 700;
+    }
+
+    .illus-frame {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1.5px solid var(--slate-200);
+      box-shadow: 0 10px 30px rgba(15, 37, 68, 0.1);
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .illus-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .check-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14.5px;
+      line-height: 1.5;
+      color: var(--slate-700);
+    }
+
+    .check-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+    }
+
+    .check-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 900;
+      flex-shrink: 0;
+      margin-top: 2px;
+      color: #fff;
+    }
+
+    /* ================= COVER SLIDE (SLIDE 1) ================= */
+    .slide-cover {
+      padding: 0;
+      background: linear-gradient(135deg, #0b1c36 0%, #102a52 52%, #1a4789 100%);
+      color: #ffffff;
+      position: relative;
+    }
+
+    .cover-grid {
+      display: grid;
+      grid-template-columns: 1.02fr 0.98fr;
+      height: 100%;
+      align-items: center;
+      padding: 46px 52px;
+      gap: 36px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .cover-orb-1 {
+      position: absolute;
+      width: 480px;
+      height: 480px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, transparent 70%);
+      top: -120px;
+      right: -80px;
+      z-index: 1;
+    }
+
+    .cover-orb-2 {
+      position: absolute;
+      width: 380px;
+      height: 380px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.18) 0%, transparent 70%);
+      bottom: -110px;
+      left: -80px;
+      z-index: 1;
+    }
+
+    .cover-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 7px 16px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #bae6fd;
+      margin-bottom: 20px;
+      backdrop-filter: blur(6px);
+    }
+
+    .cover-h1 {
+      font-size: 46px;
+      font-weight: 900;
+      line-height: 1.18;
+      letter-spacing: -0.4px;
+      margin-bottom: 14px;
+    }
+
+    .cover-h1 span {
+      color: #38bdf8;
+    }
+
+    .cover-desc {
+      font-size: 18px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      margin-bottom: 26px;
+    }
+
+    .cover-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+
+    .cover-tag {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f8fafc;
+      padding: 7px 14px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .cover-img-card {
+      background: #ffffff;
+      padding: 12px;
+      border-radius: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+      position: relative;
+    }
+
+    .cover-img-card img {
+      width: 100%;
+      height: 390px;
+      object-fit: cover;
+      border-radius: 14px;
+      display: block;
+    }
+
+    .cover-float-chip {
+      position: absolute;
+      bottom: -16px;
+      left: 24px;
+      right: 24px;
+      background: #ffffff;
+      color: var(--navy);
+      border-radius: 14px;
+      padding: 12px 18px;
+      box-shadow: 0 12px 32px rgba(15, 37, 68, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid var(--slate-200);
+    }
+
+    /* ================= MOCKUP UI STYLES ================= */
+    .ui-window {
+      border: 1.5px solid var(--slate-300);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #f1f5f9;
+      box-shadow: 0 8px 24px rgba(15, 37, 68, 0.08);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ui-titlebar {
+      background: var(--navy);
+      color: #fff;
+      padding: 8px 14px;
+      font-size: 12.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .ui-dots { display: flex; gap: 6px; }
+    .ui-dots i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+
+    /* Cockpit 4-Zone Wireframe */
+    .cockpit-mock {
+      display: grid;
+      grid-template-columns: 240px 1fr 1fr;
+      gap: 10px;
+      padding: 10px;
+      flex: 1;
+    }
+
+    .zone-box {
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      background: #fff;
+      border: 1.5px solid var(--slate-200);
+    }
+
+    .zone-navy { border-top: 4px solid var(--navy); background: #f8fafc; }
+    .zone-sky { border-top: 4px solid var(--sky); background: #f0f9ff; }
+    .zone-indigo { border-top: 4px solid var(--indigo); background: #eef2ff; }
+    .zone-green { border-top: 4px solid var(--green); background: #f0fdf4; }
+
+    /* Mini Calendar Grid */
+    .mini-cal {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+      font-size: 10.5px;
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .mini-cal-hd { color: var(--slate-500); font-size: 9.5px; padding-bottom: 2px; }
+
+    .mini-day {
+      padding: 4px 2px;
+      border-radius: 5px;
+      background: #fff;
+      border: 1px solid var(--slate-200);
+      color: var(--slate-700);
+    }
+    .mini-day.hol { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .mini-day.wknd { background: #f1f5f9; color: #94a3b8; }
+    .mini-day.sel { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .mini-day.pt-slot { border: 2px solid #16a34a; background: #dcfce7; color: #166534; }
+    .mini-day.pt-other { border: 2px solid #eab308; background: #fef9c3; color: #854d0e; }
+
+    /* Slot Card Mock */
+    .slot-mock-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .slot-card-mock {
+      background: #fff;
+      border: 1.5px solid var(--slate-200);
+      border-radius: 9px;
+      padding: 8px;
+      font-size: 11px;
+    }
+    .slot-card-mock.active {
+      border: 2px solid var(--blue);
+      background: #eff6ff;
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+    }
+    .slot-card-mock.warn { border-color: #f59e0b; background: #fffbeb; }
+    .slot-card-mock.full { border-color: #ef4444; background: #fef2f2; }
+
+    .person-dots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+      margin-top: 5px;
+    }
+    .p-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      background: #e2e8f0;
+    }
+    .p-dot.filled { background: #16a34a; }
+    .p-dot.warn { background: #f59e0b; }
+    .p-dot.full { background: #dc2626; }
+
+    /* Tables */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      background: #fff;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--slate-200);
+    }
+
+    .data-table th {
+      background: var(--navy);
+      color: #fff;
+      text-align: left;
+      padding: 10px 12px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .data-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--slate-100);
+      vertical-align: middle;
+      color: var(--slate-700);
+    }
+
+    .data-table tr:last-child td { border-bottom: none; }
+    .data-table tr:nth-child(even) td { background: #f8fafc; }
+
+    /* Flow Steps */
+    .flow-row {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .flow-node {
+      flex: 1;
+      background: #fff;
+      border: 1.5px solid var(--slate-200);
+      border-radius: 12px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      position: relative;
+    }
+
+    .flow-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--blue);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      font-size: 20px;
+      font-weight: 900;
+      color: var(--sky);
+    }
+
+    /* ================= BOTTOM NAVIGATION BAR ================= */
+    .hud-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 54px;
+      background: #0f172a;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      color: #e2e8f0;
+      z-index: 100;
+      user-select: none;
+    }
+
+    .hud-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #38bdf8, #10b981);
+      transition: width 0.25s ease;
+    }
+
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .hud-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    .hud-btn.primary {
+      background: #1d4ed8;
+      border-color: #3b82f6;
+    }
+
+    .hud-btn.primary:hover {
+      background: #2563eb;
+    }
+
+    .hud-counter {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #94a3b8;
+      min-width: 74px;
+      text-align: center;
+    }
+
+    .hud-counter strong { color: #ffffff; }
+
+    /* ================= OVERVIEW GRID MODAL ================= */
+    .grid-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 16, 31, 0.94);
+      z-index: 200;
+      display: none;
+      flex-direction: column;
+      padding: 24px 32px;
+      overflow-y: auto;
+    }
+
+    .grid-overlay.open { display: flex; }
+
+    .grid-overlay-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #fff;
+      margin-bottom: 18px;
+    }
+
+    .thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .thumb-card {
+      background: #1e293b;
+      border: 2px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 14px 16px;
+      color: #f8fafc;
+      cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+
+    .thumb-card:hover {
+      transform: translateY(-2px);
+      border-color: #38bdf8;
+    }
+
+    .thumb-card.current {
+      border-color: #10b981;
+      background: #17335c;
+    }
+
+    .thumb-num {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #38bdf8;
+      margin-bottom: 4px;
+    }
+
+    .thumb-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
+    /* ================= PRINT TO PDF (16:9 LANDSCAPE, 1 SLIDE / PAGE) ================= */
+    @page {
+      size: 1280px 720px;
+      margin: 0;
+    }
+
+    @media print {
+      html, body {
+        background: #fff !important;
+        overflow: visible !important;
+        height: auto !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .hud-bar, .grid-overlay { display: none !important; }
+
+      .stage-wrapper {
+        position: static !important;
+        display: block !important;
+        background: #fff !important;
+        overflow: visible !important;
+      }
+
+      .deck-viewport {
+        width: 1280px !important;
+        height: auto !important;
+        transform: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        overflow: visible !important;
+      }
+
+      .slide {
+        position: relative !important;
+        display: flex !important;
+        width: 1280px !important;
+        height: 720px !important;
+        page-break-after: always;
+        break-after: page;
+        animation: none !important;
+      }
+
+      .slide:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="stage-wrapper" id="stage-wrapper">
+    <div class="deck-viewport" id="deck-viewport">
+
+      <!-- =====================================================================
+           SLIDE 1: COVER
+      ====================================================================== -->
+      <section class="slide slide-cover active" data-title="หน้าปก: คู่มือการใช้งานระบบ HiSlot">
+        <div class="cover-orb-1"></div>
+        <div class="cover-orb-2"></div>
+        <div class="cover-grid">
+          <div>
+            <div class="cover-badge">
+              <img src="images/logo-mini.png" alt="HiSlot Logo" style="width:22px; height:22px; object-fit:contain;">
+              <span>Enterprise Hospital Slot-Time Appointment System</span>
+            </div>
+            <h1 class="cover-h1">คู่มือการใช้งานระบบ<br><span>HiSlot</span> (Slot Time)</h1>
+            <p class="cover-desc">
+              ระบบจัดการนัดหมายผู้ป่วยตามช่วงเวลา เชื่อมต่อฐานข้อมูล HIS (MariaDB HI) แบบเรียลไทม์
+              ลดความแออัดหน้าคลินิก วางแผนเจาะเลือด LAB / X-RAY แบบขั้นบันได พร้อมพิมพ์ใบนัด A5 และแจ้งเตือน LINE หมอพร้อม
+            </p>
+            <div class="cover-tags">
+              <span class="cover-tag">1. เจ้าหน้าที่ลงนัด (Booking Cockpit)</span>
+              <span class="cover-tag">2. ย้ายนัด &amp; จัดการ LAB/X-RAY</span>
+              <span class="cover-tag">3. Dashboard ผู้บริหาร</span>
+              <span class="cover-tag">4. ตั้งค่า Slot &amp; Admin</span>
+            </div>
+            <div style="font-size:13.5px; color:#94a3b8; display:flex; align-items:center; gap:14px;">
+              <span>เวอร์ชันเอกสาร: <strong>v1.0</strong></span>
+              <span>•</span>
+              <span>กด <kbd style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.3);">→</kbd> เพื่อเริ่มนำเสนอ หรือกด <strong>พิมพ์ PDF</strong> ด้านล่าง</span>
+            </div>
+          </div>
+
+          <div class="cover-img-card">
+            <img src="images/hero-clinic.jpg" alt="ภาพประกอบระบบนัดผู้ป่วย HiSlot">
+            <div class="cover-float-chip">
+              <div>
+                <div style="font-size:14px; font-weight:800; color:#0f2544;">Single-Screen Cockpit + Real-Time HIS Sync</div>
+                <div style="font-size:12px; color:#64748b;">ครบจบในหน้าเดียว: ปฏิทิน 3 เดือน • Slot • LAB/X-RAY • พิมพ์ A5 • LINE หมอพร้อม</div>
+              </div>
+              <span class="pill pill-green">พร้อมใช้งาน</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 2: 4-ZONE SINGLE-SCREEN COCKPIT
+      ====================================================================== -->
+      <section class="slide" data-title="โครงสร้างหน้าจอลงนัด 4 โซนสี (Single-Screen Cockpit)">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">01 • หน้าจอลงนัดหมาย</div>
+            <h2 class="slide-title">โครงสร้างหน้าจอลงนัด 4 โซนสี (มองเห็นครบในหน้าเดียว)</h2>
+            <p class="slide-subtitle">ออกแบบให้ทำงานเรียงจาก ซ้าย → กลาง → ขวา ลดการสลับหน้าจอและรองรับคีย์บอร์ดเต็มรูปแบบ</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Booking Cockpit</div><div class="brand-chip-sub">4-Zone Layout</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="ui-window flex-1">
+            <div class="ui-titlebar">
+              <div class="flex items-center gap-2">
+                <div class="ui-dots"><i style="background:#ef4444;"></i><i style="background:#f59e0b;"></i><i style="background:#22c55e;"></i></div>
+                <span>แถบข้อมูลผู้ป่วย (HN / ชื่อ-สกุล / อายุ / สิทธิ์ / VN) + แถบเลือกคลินิกนัด (← / →)</span>
+              </div>
+              <span style="font-size:11.5px; color:#bae6fd;">กด ? มุมบนเพื่อเปิดคู่มือในหน้าจอได้ตลอดเวลา</span>
+            </div>
+
+            <div class="cockpit-mock">
+              <!-- Zone 1: Left Calendar -->
+              <div class="zone-box zone-navy">
+                <div class="flex items-center justify-between">
+                  <span class="pill pill-navy">โซนซ้าย (Navy)</span>
+                  <span style="font-size:11px; color:var(--slate-500);">ปฏิทิน 3 เดือน</span>
+                </div>
+                <div style="font-size:13px; font-weight:800; color:var(--navy);">ปฏิทินนัด 3 เดือน</div>
+                <div class="mini-cal">
+                  <div class="mini-cal-hd">อา</div><div class="mini-cal-hd">จ</div><div class="mini-cal-hd">อ</div><div class="mini-cal-hd">พ</div><div class="mini-cal-hd">พฤ</div><div class="mini-cal-hd">ศ</div><div class="mini-cal-hd">ส</div>
+                  <div class="mini-day wknd">1</div><div class="mini-day">2</div><div class="mini-day pt-slot">3</div><div class="mini-day">4</div><div class="mini-day hol">5</div><div class="mini-day">6</div><div class="mini-day wknd">7</div>
+                  <div class="mini-day wknd">8</div><div class="mini-day sel">9</div><div class="mini-day">10</div><div class="mini-day pt-other">11</div><div class="mini-day">12</div><div class="mini-day">13</div><div class="mini-day wknd">14</div>
+                </div>
+                <div style="font-size:11.5px; color:var(--slate-700); line-height:1.45; margin-top:4px;">
+                  • เลือกดูทีละ 3 เดือน (ย้อน/ถัดไป)<br>
+                  • ล็อกวันหยุดราชการ &amp; เสาร์-อาทิตย์<br>
+                  • สลับโหมด <strong>ทั้งหมด / เฉพาะ Slot</strong><br>
+                  • แสดงกรอบสีวันที่มีนัดเดิมของ HN
+                </div>
+              </div>
+
+              <!-- Zone 2 + 3: Middle Column -->
+              <div class="flex-col gap-2">
+                <div class="zone-box zone-sky">
+                  <div class="flex items-center justify-between">
+                    <span class="pill pill-sky">โซนกลางบน (ฟ้า)</span>
+                    <span style="font-size:11px; color:#0369a1; font-weight:700;">← / → เลือก • Enter ถัดไป</span>
+                  </div>
+                  <div style="font-size:13px; font-weight:800; color:var(--navy);">เลือกช่วงเวลา Slot + แจ้งเตือนอัตโนมัติ</div>
+                  <div class="slot-mock-row">
+                    <div class="slot-card-mock active">
+                      <strong>09:00-10:00</strong>
+                      <div style="font-size:10px; color:#1d4ed8;">12/20 ว่าง 8</div>
+                      <div class="person-dots"><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot"></i></div>
+                    </div>
+                    <div class="slot-card-mock">
+                      <strong>10:00-11:00</strong>
+                      <div style="font-size:10px; color:#15803d;">6/20 ว่าง 14</div>
+                      <div class="person-dots"><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot"></i><i class="p-dot"></i></div>
+                    </div>
+                    <div class="slot-card-mock warn">
+                      <strong>11:00-12:00</strong>
+                      <div style="font-size:10px; color:#b45309;">17/20 ใกล้เต็ม</div>
+                      <div class="person-dots"><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot"></i></div>
+                    </div>
+                    <div class="slot-card-mock full">
+                      <strong>13:00-14:00</strong>
+                      <div style="font-size:10px; color:#b91c1c;">20/20 เต็ม</div>
+                      <div class="person-dots"><i class="p-dot full"></i><i class="p-dot full"></i><i class="p-dot full"></i><i class="p-dot full"></i></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="zone-box zone-indigo flex-1">
+                  <div class="flex items-center justify-between">
+                    <span class="pill pill-indigo">โซนกลางล่าง (Indigo)</span>
+                    <span style="font-size:11px; color:#4338ca; font-weight:700;">2 แท็บสลับดูได้</span>
+                  </div>
+                  <div style="font-size:13px; font-weight:800; color:var(--navy);">รายการนัดทั้งหมดของ HN | รายชื่อคนไข้วันนี้</div>
+                  <div style="font-size:11.5px; color:var(--slate-700); line-height:1.5;">
+                    • กรองดู <strong>นัดทั้งหมด / นัดคลินิกนี้</strong> และ <strong>ยังไม่มาถึง / ย้อนหลัง 3 เดือน</strong><br>
+                    • ปุ่มจัดการท้ายแถวชัดเจน: <span class="pill pill-blue" style="padding:1px 7px; font-size:10.5px;">พิมพ์ A5</span> <span class="pill pill-amber" style="padding:1px 7px; font-size:10.5px;">ย้ายนัด</span> <span class="pill pill-red" style="padding:1px 7px; font-size:10.5px;">ลบ</span><br>
+                    • แท็บ "รายชื่อคนไข้วันนี้" คลิกกรองตาม Slot หรือค้นหา HN/ชื่อ ได้ทันที
+                  </div>
+                </div>
+              </div>
+
+              <!-- Zone 4: Right Column -->
+              <div class="zone-box zone-green">
+                <div class="flex items-center justify-between">
+                  <span class="pill pill-green">โซนขวา (เขียว)</span>
+                  <span style="font-size:11px; color:#15803d; font-weight:700;">F9 เพิ่มตรวจ • F10 บันทึก</span>
+                </div>
+                <div style="font-size:13px; font-weight:800; color:var(--navy);">สั่ง LAB / X-RAY + ตารางรวม + บันทึก</div>
+                <div style="background:#fff; border:1px solid #bbf7d0; border-radius:8px; padding:8px; font-size:11.5px;">
+                  <div class="flex justify-between items-center" style="margin-bottom:5px;">
+                    <strong>เพิ่มนัด (F9) [7=LAB / 8=X-RAY]</strong>
+                    <span class="pill pill-amber" style="padding:1px 7px; font-size:10px;">inst Lab Routine (Ins)</span>
+                  </div>
+                  <div style="color:var(--slate-500);">เลือกประเภทตรวจ → รายการย่อย → เวลาเจาะ/งดอาหาร → + เพิ่ม</div>
+                </div>
+                <div style="background:#fff; border:1px solid #bbf7d0; border-radius:8px; padding:8px; font-size:11.5px; flex:1;">
+                  <div style="font-weight:800; color:var(--navy); margin-bottom:4px;">☑ รวมนัดคลินิก &lt;ชื่อคลินิกที่เลือก&gt; (Slot)</div>
+                  <div style="font-size:11px; color:var(--slate-500); margin-bottom:6px;">หมายเหตุคลินิก (สูงสุด 90 ตัวอักษร — สร้างให้อัตโนมัติ)</div>
+                  <div style="background:#f8fafc; border:1px dashed var(--slate-300); border-radius:6px; padding:6px; font-size:11px; color:var(--slate-700);">
+                    ตารางรายการนัดรวม (Staging Basket)<br>
+                    ↑ / ↓ เลือกแถว • <strong>Del</strong> ลบรายการ
+                  </div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="pill pill-slate">ล้างฟอร์ม</span>
+                  <span style="font-size:11.5px; font-weight:700;">☑ พิมพ์ใบนัด</span>
+                  <span class="pill pill-green" style="background:var(--green); color:#fff; padding:5px 14px;">บันทึก (F10)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — โครงสร้างหน้าจอ 4 โซน</span>
+          <span>หน้า 2 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 5: STEP 1-2 CALENDAR & SLOT SELECTION
+      ====================================================================== -->
+      <section class="slide" data-title="ขั้นตอนที่ 1-2: ค้นหาผู้ป่วย ปฏิทิน 3 เดือน & เลือก Slot">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">02 • ขั้นตอนการลงนัด (1/3)</div>
+            <h2 class="slide-title">ขั้นตอนที่ 1–2: ค้นหาผู้ป่วย เลือกวันจากปฏิทิน 3 เดือน &amp; เลือก Slot</h2>
+            <p class="slide-subtitle">อ่านสถานะความหนาแน่นรายวันและประวัติเดิมของผู้ป่วยได้ทันทีจากสีและจุดบนปฏิทิน</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">ขั้นตอน 1–2</div><div class="brand-chip-sub">Calendar &amp; Slot</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2 flex-1">
+            <!-- Left: Calendar Guide -->
+            <div class="card flex-col gap-2">
+              <div class="card-title"><span class="flow-num" style="background:var(--navy);">1</span> เลือกคลินิก &amp; จิ้มวันทำการบนปฏิทิน 3 เดือน</div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--navy);">•</span><span>หากเปิดจากหน้าเว็บ กรอก <strong>HN</strong> แล้วกด <kbd>Enter</kbd> ระบบดึงข้อมูลผู้ป่วย + Visit ล่าสุด + ประวัตินัด 3 เดือนอัตโนมัติ</span></li>
+                <li><span class="check-dot" style="background:var(--navy);">•</span><span>ใช้ลูกศร <kbd>←</kbd> <kbd>→</kbd> เลือกคลินิกที่เปิดใช้งาน Slot แล้วกด <kbd>Enter</kbd> เพื่อลงไปเลือก Slot ทันที</span></li>
+                <li><span class="check-dot" style="background:var(--navy);">•</span><span>หากจิ้มวันที่ผู้ป่วยมีนัดเดิมอยู่แล้ว ระบบจะเปิดหน้าต่างสรุปนัดในวันนั้นให้ตรวจสอบทันที</span></li>
+              </ul>
+
+              <div class="card-soft" style="margin-top:auto;">
+                <div style="font-size:13px; font-weight:800; color:var(--navy); margin-bottom:8px;">ความหมายสีและสัญลักษณ์บนปฏิทิน &amp; ตาราง</div>
+                <div class="grid-2" style="gap:8px; font-size:12.5px;">
+                  <div class="flex items-center gap-2"><span style="width:16px;height:16px;border-radius:4px;border:2.5px solid #16a34a;background:#dcfce7;display:inline-block;"></span><span><strong>กรอบเขียว:</strong> มีนัด Slot วันนี้</span></div>
+                  <div class="flex items-center gap-2"><span style="width:16px;height:16px;border-radius:4px;border:2.5px solid #eab308;background:#fef9c3;display:inline-block;"></span><span><strong>กรอบเหลือง:</strong> มีนัดคลินิกอื่น</span></div>
+                  <div class="flex items-center gap-2"><span style="width:16px;height:16px;border-radius:4px;background:#fee2e2;border:1px solid #f87171;display:inline-block;"></span><span><strong>สีแดง/หยุด:</strong> วันหยุด (ล็อกห้ามนัด)</span></div>
+                  <div class="flex items-center gap-2"><span style="width:16px;height:16px;border-radius:4px;background:#dcfce7;border:1px solid #16a34a;display:inline-block;"></span><span><strong>แถวเขียวอ่อน:</strong> นัดระบบ Slot</span></div>
+                  <div class="flex items-center gap-2"><span style="width:16px;height:16px;border-radius:4px;background:#ffffff;border:1px solid #94a3b8;display:inline-block;"></span><span><strong>แถวขาว:</strong> นัดปกติ / มาตามนัด</span></div>
+                  <div class="flex items-center gap-2"><span style="width:16px;height:16px;border-radius:4px;background:#fce7f3;border:1px solid #db2777;display:inline-block;"></span><span><strong>แถวชมพู:</strong> เลยวันนัด (ยังไม่มา)</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Slot Card & Alerts -->
+            <div class="card flex-col gap-2">
+              <div class="card-title"><span class="flow-num" style="background:var(--sky);">2</span> เลือกช่วงเวลา Slot &amp; ดูการแจ้งเตือนความซ้ำซ้อน</div>
+              <p style="font-size:13.5px; color:var(--slate-700); line-height:1.5;">
+                ระบบแสดงการ์ดช่วงเวลา (เช่น <code>09:00-10:00</code>, <code>10:00-11:00</code>) พร้อมตัวเลข <strong>นัดแล้ว / โควต้า</strong> และไอคอนรูปคนให้เห็นความหนาแน่นด้วยตาเปล่า:
+              </p>
+
+              <div class="grid-2" style="gap:10px; margin:4px 0;">
+                <div class="slot-card-mock active" style="padding:10px;">
+                  <div class="flex justify-between items-center">
+                    <strong style="font-size:13px;">09:00 - 10:00</strong>
+                    <span class="pill pill-green" style="font-size:10.5px;">ว่าง 8</span>
+                  </div>
+                  <div style="font-size:11.5px; color:var(--slate-500); margin-top:3px;">นัดแล้ว 12 / 20 ราย</div>
+                  <div class="person-dots" style="margin-top:6px;">
+                    <i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot filled"></i><i class="p-dot"></i><i class="p-dot"></i><i class="p-dot"></i><i class="p-dot"></i>
+                  </div>
+                </div>
+                <div class="slot-card-mock warn" style="padding:10px;">
+                  <div class="flex justify-between items-center">
+                    <strong style="font-size:13px;">11:00 - 12:00</strong>
+                    <span class="pill pill-amber" style="font-size:10.5px;">ใกล้เต็ม</span>
+                  </div>
+                  <div style="font-size:11.5px; color:#b45309; margin-top:3px;">นัดแล้ว 17 / 20 ราย (85%)</div>
+                  <div class="person-dots" style="margin-top:6px;">
+                    <i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot warn"></i><i class="p-dot"></i><i class="p-dot"></i>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card-soft" style="border-left:4px solid var(--sky); background:#f0f9ff; margin-top:auto;">
+                <div style="font-size:13px; font-weight:800; color:#0369a1; margin-bottom:6px;">แถบแจ้งเตือนอัจฉริยะเหนือ Slot (Conflict Banner)</div>
+                <ul class="check-list" style="font-size:12.5px; gap:5px;">
+                  <li><span class="check-dot" style="background:var(--red); width:17px; height:17px;">✕</span><span><strong>นัดซ้ำคลินิกเดิมในวันเดียวกัน:</strong> แจ้งเตือนสีแดงและบล็อกไม่ให้บันทึกซ้ำ</span></li>
+                  <li><span class="check-dot" style="background:var(--amber); width:17px; height:17px;">!</span><span><strong>เวลาชนกับคลินิกอื่น:</strong> แจ้งเตือนทันทีหากเวลาทับซ้อนกับนัดคลินิกอื่นในวันเดียวกัน</span></li>
+                  <li><span class="check-dot" style="background:var(--blue); width:17px; height:17px;">⇄</span><span><strong>มีนัดเดิมของคลินิกนี้ในวันอื่น:</strong> มีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong> ป้องกันการนัดซ้อน</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — ขั้นตอนที่ 1–2: ปฏิทินและเลือก Slot</span>
+          <span>หน้า 3 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 6: STEP 3 LAB / X-RAY / LAB ROUTINE & STAGING BASKET
+      ====================================================================== -->
+      <section class="slide" data-title="ขั้นตอนที่ 3: สั่ง LAB / X-RAY / Lab Routine & ตารางรวม">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">03 • ขั้นตอนการลงนัด (2/3)</div>
+            <h2 class="slide-title">ขั้นตอนที่ 3: เพิ่มนัด LAB (7) / X-RAY (8) / Lab Routine &amp; ตารางรวม</h2>
+            <p class="slide-subtitle">เพิ่มรายการตรวจประกอบได้รวดเร็วด้วยรหัสย่อหรือชุด Lab Routine พร้อมตรวจสอบทั้งหมดในตารางเดียวก่อนบันทึก</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">ขั้นตอน 3</div><div class="brand-chip-sub">LAB / X-RAY / Basket</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-r flex-1">
+            <!-- Left: How-to Steps -->
+            <div class="flex-col gap-2">
+              <div class="card">
+                <div class="card-title"><span class="flow-num" style="background:var(--green);">3</span> วิธีเพิ่มรายการตรวจประกอบ (กด <kbd>F9</kbd>)</div>
+                <ul class="check-list" style="font-size:13.5px;">
+                  <li><span class="check-dot" style="background:var(--green);">1</span><span>กด <kbd>F9</kbd> เพื่อข้ามมาช่อง <strong>ประเภทตรวจ</strong> พิมพ์รหัสย่อแล้วกด <kbd>Enter</kbd>:</span></li>
+                </ul>
+                <div class="flex gap-2" style="flex-wrap:wrap; margin:8px 0 10px 28px;">
+                  <span class="pill pill-amber">7 = LAB (ชันสูตร)</span>
+                  <span class="pill pill-indigo">8 = X-RAY</span>
+                  <span class="pill pill-slate">0 = รายละเอียดอื่นๆ</span>
+                  <span class="pill pill-sky">2 = หัตถการ (เมื่อเปิดนโยบาย)</span>
+                </div>
+                <ul class="check-list" style="font-size:13.5px;">
+                  <li><span class="check-dot" style="background:var(--green);">2</span><span>พิมพ์ชื่อหรือรหัสรายการ LAB / X-RAY → เลือกเวลาเจาะเลือด &amp; สถานะ <strong>งดอาหาร / ไม่ต้องงด</strong> → กด <strong>+ เพิ่ม</strong> (หรือ <kbd>Enter</kbd>)</span></li>
+                  <li><span class="check-dot" style="background:var(--amber);">★</span><span><strong>ทางลัดชุดตรวจ LAB:</strong> กดปุ่ม <code>inst Lab Routine</code> หรือกดคีย์ <kbd>Ins</kbd> เพื่อเลือกรายการ LAB เป็นชุดในครั้งเดียว</span></li>
+                </ul>
+              </div>
+
+              <div class="card-soft" style="border-left:4px solid var(--green); margin-top:auto;">
+                <div style="font-size:13.5px; font-weight:800; color:#15803d; margin-bottom:4px;">ตัวเลือก "รวมนัดคลินิก &lt;ชื่อคลินิกที่เลือก&gt; (Slot)"</div>
+                <p style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">
+                  • <strong>ติ๊กเลือก (ค่าเริ่มต้น):</strong> บันทึกนัดหลักของคลินิกที่เลือกพร้อม LAB/X-RAY และสร้างหมายเหตุอัตโนมัติ (สูงสุด 90 ตัวอักษร)<br>
+                  • <strong>เอาติ๊กออก:</strong> กรณีต้องการสั่งเฉพาะ LAB / X-RAY เพิ่มเติมโดยไม่ลงนัดคลินิกหลักซ้ำ
+                </p>
+              </div>
+            </div>
+
+            <!-- Right: Staging Basket UI Mockup -->
+            <div class="ui-window">
+              <div class="ui-titlebar" style="background:#14532d;">
+                <span>ตัวอย่างโซนขวา: สั่งตรวจ + ตารางรายการนัดรวม (Staging Basket)</span>
+                <span class="pill pill-amber" style="font-size:11px;">inst Lab Routine [Ins]</span>
+              </div>
+              <div style="padding:14px; background:#f8fafc; flex:1; display:flex; flex-direction:column; gap:10px;">
+                <div class="grid-2" style="gap:10px;">
+                  <div style="background:#fff; border:1px solid var(--slate-300); border-radius:8px; padding:7px 10px;">
+                    <div style="font-size:11px; color:var(--slate-500);">ประเภทตรวจ (F9)</div>
+                    <div style="font-size:13px; font-weight:700; color:var(--navy);">7 - คลินิกชันสูตร (LAB)</div>
+                  </div>
+                  <div style="background:#fff; border:1px solid var(--slate-300); border-radius:8px; padding:7px 10px;">
+                    <div style="font-size:11px; color:var(--slate-500);">รายการ LAB / X-RAY</div>
+                    <div style="font-size:13px; font-weight:700; color:var(--navy);">FBS, HbA1c, Lipid Profile</div>
+                  </div>
+                </div>
+
+                <div style="background:#fffbeb; border:1px dashed #f59e0b; border-radius:8px; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; font-size:12px;">
+                  <div class="flex items-center gap-1">
+                    <strong style="color:#92400e;">เวลาเจาะ:</strong>
+                    <span class="pill pill-slate">06:30</span>
+                    <span class="pill pill-amber" style="background:#d97706; color:#fff;">07:00</span>
+                    <span class="pill pill-slate">07:30</span>
+                  </div>
+                  <span style="font-weight:700; color:#92400e;">◉ งดอาหาร ดื่มน้ำเปล่าได้ &nbsp; ○ ไม่ต้องงด</span>
+                </div>
+
+                <div style="background:#fff; border:1px solid var(--slate-200); border-radius:8px; padding:8px 10px;">
+                  <div class="flex justify-between items-center" style="margin-bottom:5px;">
+                    <span style="font-size:12.5px; font-weight:800; color:var(--navy);">☑ รวมนัดคลินิก คลินิกเบาหวาน-ความดัน (Slot)</span>
+                    <span class="pill pill-slate" style="font-size:10.5px;">58 / 90 ตัวอักษร</span>
+                  </div>
+                  <div style="background:#f8fafc; border:1px solid var(--slate-200); border-radius:6px; padding:5px 8px; font-size:12px; color:var(--slate-700);">
+                    นัดตรวจ 09.00 (กรุณามาตรงเวลานัดหมาย) LAB 07.00(งดอาหาร ดื่มน้ำเปล่าได้)
+                  </div>
+                </div>
+
+                <table class="data-table" style="font-size:12px;">
+                  <thead>
+                    <tr>
+                      <th>ประเภท</th>
+                      <th>รหัส</th>
+                      <th>รายการ</th>
+                      <th>เวลา</th>
+                      <th>รายละเอียด</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style="background:#dcfce7;">
+                      <td><span class="pill pill-green" style="font-size:10.5px;">Slot หลัก</span></td>
+                      <td><code>90100</code></td>
+                      <td><strong>คลินิกเบาหวาน-ความดัน</strong></td>
+                      <td><strong>09:00</strong></td>
+                      <td>นัดตรวจ 09.00 LAB 07.00...</td>
+                    </tr>
+                    <tr>
+                      <td><span class="pill pill-amber" style="font-size:10.5px;">LAB</span></td>
+                      <td><code>70100</code></td>
+                      <td>FBS + HbA1c</td>
+                      <td><strong>07:00</strong></td>
+                      <td>งดอาหาร ดื่มน้ำเปล่าได้</td>
+                    </tr>
+                    <tr>
+                      <td><span class="pill pill-indigo" style="font-size:10.5px;">X-RAY</span></td>
+                      <td><code>80100</code></td>
+                      <td>Chest PA</td>
+                      <td><strong>08:00</strong></td>
+                      <td>เอกซเรย์ก่อนตรวจ 1 ชม.</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style="font-size:11.5px; color:var(--slate-500); display:flex; justify-content:space-between;">
+                  <span>ชี้เมาส์หรือคลิก "รายละเอียด" เพื่อดูข้อความเต็ม</span>
+                  <span>ใช้ <kbd>↑</kbd> <kbd>↓</kbd> เลือกแถว • กด <kbd>Del</kbd> เพื่อลบ</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — ขั้นตอนที่ 3: เพิ่มนัด LAB / X-RAY และตารางรวม</span>
+          <span>หน้า 4 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 7: STEPPED SCHEDULE (SLOT + LAB + X-RAY)
+      ====================================================================== -->
+      <section class="slide" data-title="ตารางเวลานัดแบบขั้นบันได (Slot + LAB + X-RAY)">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">04 • หลักการกระจายเวลา</div>
+            <h2 class="slide-title">ตารางเวลานัดตรวจ + เจาะเลือด (LAB) + เอกซเรย์ (X-RAY) แบบขั้นบันได</h2>
+            <p class="slide-subtitle">ลดความแออัดห้องเจาะเลือดช่วง 06:30–07:00 น. และจัดเวลา X-RAY ให้ไม่ชนช่วงพักเที่ยง 12:00–13:00 น.</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Stepped Time</div><div class="brand-chip-sub">มาตรฐานการนัด</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <table class="data-table" style="font-size:14.5px;">
+            <thead>
+              <tr>
+                <th style="width:20%;">ช่วงเวลาตรวจ (Slot)</th>
+                <th style="width:24%;">เวลานัดเจาะเลือด (LAB)</th>
+                <th style="width:22%;">เวลานัดเอกซเรย์ (X-RAY)</th>
+                <th style="width:34%;">เหตุผลและแนวทางการกระจายเวลา</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="pill pill-green" style="font-size:13.5px; padding:5px 12px;">09:00 – 10:00 น.</span></td>
+                <td><span class="pill pill-amber" style="font-size:13px;">06:30 / 07:00 / 07:30 น.</span></td>
+                <td><span class="pill pill-indigo" style="font-size:13px;">08:00 น. (ก่อน 1 ชม.)</span></td>
+                <td>เจาะเลือดเสร็จและรอผลแล็บทันเวลาพบแพทย์ 09:00 น. พอดี</td>
+              </tr>
+              <tr>
+                <td><span class="pill pill-green" style="font-size:13.5px; padding:5px 12px;">10:00 – 11:00 น.</span></td>
+                <td><span class="pill pill-amber" style="font-size:13px;">07:30 / 08:00 / 08:30 น.</span></td>
+                <td><span class="pill pill-indigo" style="font-size:13px;">09:00 น. (ก่อน 1 ชม.)</span></td>
+                <td>ช่วยกระจายผู้ป่วย ลดความแออัดหน้าห้องเจาะเลือดช่วงเช้าตรู่</td>
+              </tr>
+              <tr>
+                <td><span class="pill pill-sky" style="font-size:13.5px; padding:5px 12px;">11:00 – 12:00 น.</span></td>
+                <td><span class="pill pill-amber" style="font-size:13px;">09:00 / 09:30 / 10:00 น.</span></td>
+                <td><span class="pill pill-indigo" style="font-size:13px;">10:00 น. (ก่อน 1 ชม.)</span></td>
+                <td>เจาะเลือดเสร็จและรอผลแล็บทันพบแพทย์ 11:00 น.</td>
+              </tr>
+              <tr>
+                <td><span class="pill pill-sky" style="font-size:13.5px; padding:5px 12px;">13:00 – 14:00 น.</span></td>
+                <td><span class="pill pill-amber" style="font-size:13px;">11:00 น.</span></td>
+                <td><span class="pill pill-indigo" style="font-size:13px;">12:00 น. (ก่อน 1 ชม.)</span></td>
+                <td>เจาะเลือด 11:00 น. ก่อนพักเที่ยง รอผลทันพบแพทย์ 13:00 น.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Visual Timeline Strip -->
+          <div class="card-soft" style="margin-top:auto;">
+            <div style="font-size:14px; font-weight:800; color:var(--navy); margin-bottom:10px;">ตัวอย่างไทม์ไลน์การทำงานอัตโนมัติของระบบ</div>
+            <div class="flow-row">
+              <div class="flow-node" style="border-top:3.5px solid var(--amber);">
+                <div style="font-size:12px; font-weight:800; color:var(--amber);">06:30 – 11:00 น.</div>
+                <div style="font-size:14px; font-weight:800; color:var(--navy);">ห้องเจาะเลือด (LAB)</div>
+                <div style="font-size:12px; color:var(--slate-500);">ระบบแนะนำเวลาเจาะให้สอดคล้องกับ Slot ที่ตั้งค่าไว้ใน <code>slot_setup</code></div>
+              </div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node" style="border-top:3.5px solid var(--indigo);">
+                <div style="font-size:12px; font-weight:800; color:var(--indigo);">ก่อนตรวจ 1 ชม.</div>
+                <div style="font-size:14px; font-weight:800; color:var(--navy);">ห้องเอกซเรย์ (X-RAY)</div>
+                <div style="font-size:12px; color:var(--slate-500);">คำนวณเวลาอัตโนมัติและหลบช่วงพักเที่ยง 12:00–13:00 น. ให้อัตโนมัติ</div>
+              </div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node" style="border-top:3.5px solid var(--green);">
+                <div style="font-size:12px; font-weight:800; color:var(--green);">09:00 – 14:00 น.</div>
+                <div style="font-size:14px; font-weight:800; color:var(--navy);">พบแพทย์ตาม Slot</div>
+                <div style="font-size:12px; color:var(--slate-500);">หมายเหตุคลินิกรวมเวลาตรวจ+LAB+X-RAY ให้อัตโนมัติ ไม่เกิน 90 ตัวอักษร</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — ตารางเวลานัดแบบขั้นบันได</span>
+          <span>หน้า 5 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 8: STEP 4 SAVE, A5 PDF PRINT & LINE MORPROM
+      ====================================================================== -->
+      <section class="slide" data-title="ขั้นตอนที่ 4: บันทึก (F10) พิมพ์ใบนัด A5 & LINE หมอพร้อม">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">05 • ขั้นตอนการลงนัด (3/3)</div>
+            <h2 class="slide-title">ขั้นตอนที่ 4: ยืนยันบันทึก (F10) • พิมพ์ใบนัด A5 • แจ้งเตือน LINE หมอพร้อม</h2>
+            <p class="slide-subtitle">ตรวจสอบความถูกต้องในหน้าต่างสรุปก่อนบันทึกลง HIS พร้อมส่งใบนัดให้ผู้ป่วยทันทีทั้งกระดาษและมือถือ</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">ขั้นตอน 4</div><div class="brand-chip-sub">Save &amp; Notify</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-l flex-1">
+            <div class="flex-col gap-3">
+              <div class="card" style="border-left:4px solid var(--blue);">
+                <div class="card-title"><span class="flow-num">1</span> ยืนยันรายการก่อนบันทึก (<kbd>F10</kbd> → <kbd>Enter</kbd>)</div>
+                <ul class="check-list" style="font-size:13.5px;">
+                  <li><span class="check-dot" style="background:var(--blue);">✓</span><span>เมื่อกดปุ่ม <strong>บันทึก (F10)</strong> ระบบจะเปิดหน้าต่างสรุปรายการทั้งหมด (วันที่, Slot, LAB, X-RAY, หมายเหตุ) ให้ตรวจสอบอีกครั้ง</span></li>
+                  <li><span class="check-dot" style="background:var(--blue);">✓</span><span>กด <kbd>Enter</kbd> เพื่อยืนยันการบันทึกลงฐานข้อมูล HIS (<code>hi.oapp</code>) และบันทึก Audit Log ทันที</span></li>
+                </ul>
+              </div>
+
+              <div class="card" style="border-left:4px solid var(--green);">
+                <div class="card-title"><span class="flow-num" style="background:var(--green);">2</span> พิมพ์ใบนัดขนาด A5 (PDF) อัตโนมัติ</div>
+                <ul class="check-list" style="font-size:13.5px;">
+                  <li><span class="check-dot" style="background:var(--green);">✓</span><span>ติ๊กช่อง <strong>☑ พิมพ์ใบนัด</strong> ข้างปุ่มบันทึก (ระบบจำค่าไว้ให้ในเบราว์เซอร์) เพื่อเปิดหน้าต่างพรีวิว PDF A5 อัตโนมัติหลังบันทึก</span></li>
+                  <li><span class="check-dot" style="background:var(--green);">✓</span><span>แสดงครบทั้งวัน-เวลา Slot, รายการ LAB/X-RAY, คำแนะนำการงดอาหาร, ชื่อแพทย์ และสามารถพิมพ์ซ้ำได้ตลอดจากตารางนัด</span></li>
+                </ul>
+              </div>
+
+              <div class="card" style="border-left:4px solid #059669; background:#f0fdf4;">
+                <div class="card-title" style="color:#065f46;"><span class="flow-num" style="background:#059669;">3</span> แจ้งเตือนอัตโนมัติผ่าน LINE หมอพร้อม (MOPH API)</div>
+                <p style="font-size:13.5px; color:#064e3b; line-height:1.55;">
+                  เมื่อผู้ดูแลระบบเปิดใช้งานการแจ้งเตือน LINE หมอพร้อม หลังบันทึกนัดเสร็จ ระบบจะส่งข้อความแจ้งวัน-เวลานัดหมายและรายการตรวจไปยัง LINE หมอพร้อมของผู้ป่วยให้อัตโนมัติ ช่วยลดอัตราการลืมนัด (No-show)
+                </p>
+              </div>
+            </div>
+
+            <div class="flex-col gap-2">
+              <div class="illus-frame flex-1" style="padding:10px;">
+                <img src="images/print-line-notify.jpg" alt="ใบนัด A5 และ LINE หมอพร้อม" style="object-fit:contain;">
+              </div>
+              <div class="card-soft" style="text-align:center; padding:10px 14px;">
+                <div style="font-size:13.5px; font-weight:800; color:var(--navy);">1 ครั้งที่บันทึก = ครบทั้ง 3 ช่องทาง</div>
+                <div style="font-size:12px; color:var(--slate-500); margin-top:2px;">ฐานข้อมูล HIS (<code>oapp</code>) + ใบนัดกระดาษ A5 + LINE หมอพร้อม</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — ขั้นตอนที่ 4: บันทึก พิมพ์ A5 และแจ้งเตือน LINE หมอพร้อม</span>
+          <span>หน้า 6 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 9: RESCHEDULE & DELETE
+      ====================================================================== -->
+      <section class="slide" data-title="การย้ายนัด & การยกเลิก/ลบนัดอย่างปลอดภัย">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">06 • การแก้ไขและยกเลิกนัด</div>
+            <h2 class="slide-title">การย้ายนัดในหน้าเดียว (Reschedule) &amp; สิทธิ์การลบนัดอย่างปลอดภัย</h2>
+            <p class="slide-subtitle">จัดการทั้งนัดหลัก LAB / X-RAY / คลินิกอื่นร่วมกันใน Transaction เดียว พร้อมเก็บประวัติ Audit Log ทุกครั้ง</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Reschedule</div><div class="brand-chip-sub">Safe Transaction</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <!-- Flow 2: Reschedule -->
+          <div class="card" style="border-top:4px solid var(--amber);">
+            <div class="flex items-center justify-between" style="margin-bottom:10px;">
+              <div class="card-title" style="margin:0;">ขั้นตอนการย้ายนัด &amp; จัดการ LAB ร่วม (กดปุ่มสีเหลืองข้างไอคอน Printer)</div>
+              <span class="pill pill-amber">Atomic Transaction</span>
+            </div>
+            <div class="flow-row">
+              <div class="flow-node" style="background:#fffbeb; border-color:#fcd34d;">
+                <div class="flow-num" style="background:var(--amber);">1</div>
+                <div style="font-size:13.5px; font-weight:800; color:var(--navy);">เปิดหน้าต่างย้ายนัด</div>
+                <div style="font-size:12px; color:var(--slate-700);">คลิกปุ่มย้ายนัดสีเหลืองท้ายแถว หรือปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong></div>
+              </div>
+              <div class="flow-arrow" style="color:var(--amber);">→</div>
+              <div class="flow-node" style="background:#fffbeb; border-color:#fcd34d;">
+                <div class="flow-num" style="background:var(--amber);">2</div>
+                <div style="font-size:13.5px; font-weight:800; color:var(--navy);">เลือกปลายทางใหม่</div>
+                <div style="font-size:12px; color:var(--slate-700);">เลือกคลินิก • วันที่ใหม่ (มีปุ่มเลื่อนเร็ว) • ช่วงเวลา Slot ที่ยังว่าง</div>
+              </div>
+              <div class="flow-arrow" style="color:var(--amber);">→</div>
+              <div class="flow-node" style="background:#fffbeb; border-color:#fcd34d;">
+                <div class="flow-num" style="background:var(--amber);">3</div>
+                <div style="font-size:13.5px; font-weight:800; color:var(--navy);">จัดการรายการร่วม</div>
+                <div style="font-size:12px; color:var(--slate-700);">ติ๊ก <strong>ย้ายไปด้วย</strong> หรือเอาออกเพื่อ <strong>ลบ</strong> (LAB/X-RAY) + เพิ่ม LAB ใหม่ได้ทันที</div>
+              </div>
+              <div class="flow-arrow" style="color:var(--green);">→</div>
+              <div class="flow-node" style="background:#f0fdf4; border-color:#86efac;">
+                <div class="flow-num" style="background:var(--green);">4</div>
+                <div style="font-size:13.5px; font-weight:800; color:var(--navy);">บันทึก &amp; พิมพ์ใบนัดใหม่</div>
+                <div style="font-size:12px; color:var(--slate-700);">อัปเดตฐานข้อมูล HIS พร้อม Audit Log • รีเฟรชหน้าหลัก • พิมพ์ A5</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Delete Rules -->
+          <div class="grid-2 flex-1">
+            <div class="card" style="border-left:4px solid var(--red);">
+              <div class="card-title" style="color:var(--red);">สิทธิ์และเงื่อนไขการลบ / ยกเลิกนัด</div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ลบได้เฉพาะรายการนัดที่สร้างจากระบบ <strong>Slot / HiSlot-Web</strong> เท่านั้น</span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>เมื่อลบนัดหลัก สามารถติ๊กลบรายการ <strong>LAB / X-RAY / คลินิกอื่นร่วม</strong> ในวันเดียวกันได้พร้อมกัน</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>รายการนัดเดิมที่คีย์ตรงจากโปรแกรม HIS จะถูก <strong>ล็อกห้ามลบ</strong> เพื่อความปลอดภัยของข้อมูล</span></li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-left:4px solid var(--indigo); background:var(--indigo-light);">
+              <div class="card-title" style="color:#3730a3;">การป้องกันข้อมูล &amp; Audit Log</div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--indigo);">i</span><span>ระบบแยกสิทธิ์คลินิก: หากเปิดจาก HIS (โหมดล็อกคลินิก) จะแก้ไข/ลบได้เฉพาะนัดของคลินิกตนเอง</span></li>
+                <li><span class="check-dot" style="background:var(--indigo);">i</span><span>ทุกการ <strong>สร้าง (CREATE) / ย้าย (RESCHEDULE) / ลบ (DELETE)</strong> ถูกบันทึกผู้ทำรายการ (<code>dct</code>) วันเวลา และรายละเอียดเดิม-ใหม่ลงตาราง <code>slot_oapp_log</code></span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — การย้ายนัดและสิทธิ์การลบนัด</span>
+          <span>หน้า 7 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 10: SAFETY RULES & KEYBOARD SHORTCUTS
+      ====================================================================== -->
+      <section class="slide" data-title="ระบบป้องกันข้อผิดพลาด & คีย์ลัดทำงานเร็ว">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">07 • ความปลอดภัย &amp; ความรวดเร็ว</div>
+            <h2 class="slide-title">ระบบป้องกันข้อผิดพลาด 3 ระดับ &amp; คีย์ลัดทำงานเร็ว</h2>
+            <p class="slide-subtitle">ลดความผิดพลาดจาก Human Error ด้วยการตรวจสอบทั้งหน้าเว็บและเซิร์ฟเวอร์ พร้อมคีย์ลัดทำงานไวโดยแทบไม่ต้องจับเมาส์</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Safety &amp; Speed</div><div class="brand-chip-sub">Rules &amp; Hotkeys</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-3">
+            <div class="card" style="border-top:4px solid var(--red); background:#fffafa;">
+              <div class="card-title" style="color:#b91c1c;">1. บล็อกห้ามบันทึกทันที</div>
+              <ul class="check-list" style="font-size:13px;">
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>วันหยุดราชการ (<code>hi.holiday</code>) และวันเสาร์-อาทิตย์</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>นัดซ้ำคลินิกเดิมในวันเดียวกัน (ทั้งนัด Slot และนัดปกติ)</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>สั่งรายการ LAB / X-RAY ตัวเดิมซ้ำในวันเดียวกัน</span></li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-top:4px solid var(--amber); background:#fffbeb;">
+              <div class="card-title" style="color:#b45309;">2. แจ้งเตือนก่อนยืนยัน</div>
+              <ul class="check-list" style="font-size:13px;">
+                <li><span class="check-dot" style="background:var(--amber);">!</span><span>ผู้ป่วยมีนัดคลินิกอื่นในวันเดียวกัน หรือ <strong>เวลาชนกับ Slot ที่เลือก</strong></span></li>
+                <li><span class="check-dot" style="background:var(--amber);">!</span><span>มีนัดเดิมของคลินิกนี้ในวันอื่น (แนะนำกด <strong>ย้ายนัดเดิมแทน</strong>)</span></li>
+                <li><span class="check-dot" style="background:var(--amber);">!</span><span>Slot เต็มโควต้าแล้ว หรือมีรายการพิมพ์ค้างในช่องยังไม่ได้กด <code>+ เพิ่ม</code></span></li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-top:4px solid var(--green); background:#f0fdf4;">
+              <div class="card-title" style="color:#15803d;">3. ตรวจสอบฝั่งเซิร์ฟเวอร์ซ้ำ</div>
+              <ul class="check-list" style="font-size:13px;">
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ตรวจสอบนโยบายการนัดคลินิกอื่น (<code>allowOtherClinicBooking</code>)</span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ป้องกัน Race Condition และเช็กซ้ำก่อนเขียนลง <code>hi.oapp</code></span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ตัดข้อความหมายเหตุให้อยู่ในขีดจำกัด 90 ตัวอักษรของ HIS</span></li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Keyboard Shortcuts Panel -->
+          <div class="card" style="background:var(--navy); color:#fff; margin-top:auto; padding:18px 22px;">
+            <div style="font-size:16px; font-weight:800; color:#38bdf8; margin-bottom:12px;">คีย์ลัดหลักสำหรับทำงานเร็ว (Keyboard-First Workflow)</div>
+            <div class="grid-3" style="gap:12px;">
+              <div style="background:rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                <div><kbd>←</kbd> <kbd>→</kbd></div>
+                <span style="font-size:13px; color:#e2e8f0;">เลื่อนเลือกคลินิก / เลือกช่วงเวลา Slot</span>
+              </div>
+              <div style="background:rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                <div><kbd>↑</kbd> <kbd>↓</kbd></div>
+                <span style="font-size:13px; color:#e2e8f0;">สลับโซน และเลือกแถวในตารางรวม</span>
+              </div>
+              <div style="background:rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                <div><kbd>F9</kbd></div>
+                <span style="font-size:13px; color:#e2e8f0;">ข้ามมาช่องเพิ่มนัด LAB (7) / X-RAY (8)</span>
+              </div>
+              <div style="background:rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                <div><kbd>Ins</kbd></div>
+                <span style="font-size:13px; color:#e2e8f0;">เปิดหน้าต่างเลือกชุด <strong>Lab Routine</strong></span>
+              </div>
+              <div style="background:rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                <div><kbd>Del</kbd></div>
+                <span style="font-size:13px; color:#e2e8f0;">ลบแถวที่เลือกในตารางรายการนัดรวม</span>
+              </div>
+              <div style="background:rgba(16,185,129,0.22); border:1px solid rgba(16,185,129,0.5); border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                <div><kbd>F10</kbd> → <kbd>Enter</kbd></div>
+                <span style="font-size:13px; color:#ffffff; font-weight:700;">เปิดสรุปและยืนยันบันทึกนัดทันที</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — ความปลอดภัยและคีย์ลัดทำงานเร็ว</span>
+          <span>หน้า 8 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 11: EXECUTIVE DASHBOARD & REPORTS
+      ====================================================================== -->
+      <section class="slide" data-title="Dashboard ติดตามคิว & รายงานผู้บริหาร">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">08 • สำหรับหัวหน้าคลินิก &amp; ผู้บริหาร</div>
+            <h2 class="slide-title">Dashboard ติดตามสถานะ Slot &amp; รายงานนัดทั้งหมด (Executive Report)</h2>
+            <p class="slide-subtitle">มองเห็นภาพรวมปริมาณผู้ป่วยรายวัน รายช่วงเวลา และส่งออกข้อมูล CSV / รายงานสรุปได้ในคลิกเดียว</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Dashboard</div><div class="brand-chip-sub">Executive View</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-l flex-1">
+            <div class="flex-col gap-2">
+              <!-- KPI Strip Mockup -->
+              <div class="grid-4" style="gap:10px;">
+                <div class="card" style="padding:12px; border-top:3.5px solid var(--blue);">
+                  <div style="font-size:11.5px; color:var(--slate-500); font-weight:700;">นัด Slot วันนี้</div>
+                  <div style="font-size:24px; font-weight:900; color:var(--navy);">64 <span style="font-size:12px; color:var(--slate-500);">ราย</span></div>
+                </div>
+                <div class="card" style="padding:12px; border-top:3.5px solid var(--green);">
+                  <div style="font-size:11.5px; color:var(--slate-500); font-weight:700;">มาตามนัดแล้ว</div>
+                  <div style="font-size:24px; font-weight:900; color:var(--green);">48 <span style="font-size:12px; color:var(--slate-500);">ราย</span></div>
+                </div>
+                <div class="card" style="padding:12px; border-top:3.5px solid var(--amber);">
+                  <div style="font-size:11.5px; color:var(--slate-500); font-weight:700;">รอตรวจ (fuok=0)</div>
+                  <div style="font-size:24px; font-weight:900; color:var(--amber);">16 <span style="font-size:12px; color:var(--slate-500);">ราย</span></div>
+                </div>
+                <div class="card" style="padding:12px; border-top:3.5px solid var(--indigo);">
+                  <div style="font-size:11.5px; color:var(--slate-500); font-weight:700;">อัตราใช้โควต้า</div>
+                  <div style="font-size:24px; font-weight:900; color:var(--indigo);">80%</div>
+                </div>
+              </div>
+
+              <div class="card flex-1">
+                <div class="card-title">ฟีเจอร์หลักในหน้า Dashboard</div>
+                <ul class="check-list" style="font-size:13.5px; gap:9px;">
+                  <li><span class="check-dot" style="background:var(--blue);">1</span><span><strong>แถบวันทำการถัดไป (Workday Strip):</strong> ตัดวันเสาร์-อาทิตย์และวันหยุด <code>hi.holiday</code> อัตโนมัติ คลิกสลับวันได้ทันที</span></li>
+                  <li><span class="check-dot" style="background:var(--sky);">2</span><span><strong>กรองตามคลินิก &amp; โหมด:</strong> เลือกดูทีละคลินิกหรือ "ทุกคลินิก" และสลับดูเฉพาะผู้ป่วยยังไม่มา (<code>fuok=0</code>) หรือทั้งหมด</span></li>
+                  <li><span class="check-dot" style="background:var(--green);">3</span><span><strong>Slot Matrix แบบคลิกกรองได้:</strong> คลิกที่การ์ดช่วงเวลาใดก็ได้เพื่อกรองตารางรายชื่อผู้ป่วยด้านล่าง (Tabulator.js) พร้อมพิมพ์/ลบ</span></li>
+                  <li><span class="check-dot" style="background:var(--indigo);">4</span><span><strong>รายงานนัดทั้งหมด (Executive Report) &amp; ส่งออก CSV:</strong> ดูสรุปภาพรวมข้ามวัน/ข้ามคลินิกและดาวน์โหลดไฟล์ไปวิเคราะห์ต่อ</span></li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="flex-col gap-2">
+              <div class="illus-frame flex-1" style="padding:10px;">
+                <img src="images/dashboard-analytics.jpg" alt="Dashboard ผู้บริหาร" style="object-fit:contain;">
+              </div>
+              <div class="card-soft" style="padding:10px 14px; text-align:center;">
+                <div style="font-size:13.5px; font-weight:800; color:var(--navy);">ติดตามความหนาแน่นแบบเรียลไทม์</div>
+                <div style="font-size:12px; color:var(--slate-500);">บริหารโควต้าแพทย์และห้องเจาะเลือดได้อย่างแม่นยำ</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — Dashboard และรายงานผู้บริหาร</span>
+          <span>หน้า 9 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 12: ADMIN - SLOT SETUP
+      ====================================================================== -->
+      <section class="slide" data-title="การจัดการตาราง Slot รายคลินิก (Admin: Slot Setup)">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">09 • สำหรับผู้ดูแลระบบ (Admin)</div>
+            <h2 class="slide-title">จัดการตาราง Slot รายคลินิก (<code>hi.slot_setup</code>)</h2>
+            <p class="slide-subtitle">สร้างตารางช่วงเวลาอัตโนมัติในคลิกเดียว หรือปรับแต่งโควต้า วันทำการ และเวลาเจาะเลือดแบบ Manual ราย Slot</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Slot Setup</div><div class="brand-chip-sub">Admin Config</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2 flex-1">
+            <!-- Auto Calculate Card -->
+            <div class="card flex-col gap-2" style="border-top:4px solid var(--blue);">
+              <div class="card-title"><span class="flow-num">A</span> คำนวณตาราง Slot อัตโนมัติ</div>
+              <p style="font-size:13px; color:var(--slate-500);">เหมาะสำหรับตั้งค่าเริ่มต้นของคลินิกใหม่หรือปรับมาตรฐานพร้อมกันทุกคลินิก</p>
+              <div class="grid-2" style="gap:8px; margin-top:4px;">
+                <div class="card-soft" style="padding:8px 10px;">
+                  <div style="font-size:11px; color:var(--slate-500);">เวลาเริ่ม – สิ้นสุด (24 ชม.)</div>
+                  <div style="font-size:14px; font-weight:800; color:var(--navy);">09:00 – 14:00</div>
+                </div>
+                <div class="card-soft" style="padding:8px 10px;">
+                  <div style="font-size:11px; color:var(--slate-500);">ระยะเวลาต่อ Slot</div>
+                  <div style="font-size:14px; font-weight:800; color:var(--navy);">60 นาที (30/45/60/90/120)</div>
+                </div>
+                <div class="card-soft" style="padding:8px 10px;">
+                  <div style="font-size:11px; color:var(--slate-500);">เวลาพักเที่ยง</div>
+                  <div style="font-size:14px; font-weight:800; color:var(--navy);">12:00 – 13:00</div>
+                </div>
+                <div class="card-soft" style="padding:8px 10px;">
+                  <div style="font-size:11px; color:var(--slate-500);">โควต้าต่อ Slot</div>
+                  <div style="font-size:14px; font-weight:800; color:var(--navy);">20 ราย (1 – 500)</div>
+                </div>
+              </div>
+              <div class="card-soft" style="padding:9px 12px; display:flex; align-items:center; justify-content:space-between;">
+                <span style="font-size:12.5px; font-weight:700; color:var(--navy);">วันทำการ:</span>
+                <div class="flex gap-1">
+                  <span class="pill pill-blue">จ</span><span class="pill pill-blue">อ</span><span class="pill pill-blue">พ</span><span class="pill pill-blue">พฤ</span><span class="pill pill-blue">ศ</span><span class="pill pill-slate">ส</span><span class="pill pill-slate">อา</span>
+                </div>
+              </div>
+              <div style="margin-top:auto; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 12px; font-size:12.5px; color:#1e40af;">
+                <strong>เคล็ดลับ:</strong> สามารถเปิดสวิตช์ <em>"ใช้ตารางนี้กับทุกคลินิกในระบบ"</em> เพื่อสร้างมาตรฐานเดียวกันทั้งโรงพยาบาลได้ในครั้งเดียว
+              </div>
+            </div>
+
+            <!-- Manual Table Customization -->
+            <div class="card flex-col gap-2" style="border-top:4px solid var(--green);">
+              <div class="card-title"><span class="flow-num" style="background:var(--green);">B</span> ปรับแต่งตาราง Slot แบบ Manual</div>
+              <p style="font-size:13px; color:var(--slate-500);">แก้ไขรายละเอียดเฉพาะแต่ละช่วงเวลาของแต่ละคลินิกได้อย่างอิสระ</p>
+
+              <table class="data-table" style="font-size:12px;">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>ช่วงเวลา</th>
+                    <th>โควต้า</th>
+                    <th>เวลาเจาะ LAB</th>
+                    <th>วันทำการ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>1</td>
+                    <td><strong>09:00–10:00</strong></td>
+                    <td><span class="pill pill-green">20</span></td>
+                    <td><span class="pill pill-amber">06:30</span> <span class="pill pill-amber">07:00</span></td>
+                    <td>จ–ศ</td>
+                  </tr>
+                  <tr>
+                    <td>2</td>
+                    <td><strong>10:00–11:00</strong></td>
+                    <td><span class="pill pill-green">20</span></td>
+                    <td><span class="pill pill-amber">07:30</span> <span class="pill pill-amber">08:00</span></td>
+                    <td>จ–ศ</td>
+                  </tr>
+                  <tr style="background:#f1f5f9;">
+                    <td>3</td>
+                    <td>12:00–13:00</td>
+                    <td><span class="pill pill-slate">พักเที่ยง</span></td>
+                    <td><span style="color:var(--slate-500);">ปิด</span></td>
+                    <td>จ–ศ</td>
+                  </tr>
+                  <tr>
+                    <td>4</td>
+                    <td><strong>13:00–14:00</strong></td>
+                    <td><span class="pill pill-sky">15</span></td>
+                    <td><span style="color:var(--slate-500);">ปิด</span></td>
+                    <td>จ–ศ</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <ul class="check-list" style="font-size:12.5px; margin-top:auto;">
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>กำหนด <strong>ข้อความหมายเหตุอัตโนมัติ (Note Template)</strong> ประจำแต่ละ Slot ได้</span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>เปิด/ปิดการอนุญาตเจาะเลือด LAB และเลือกเวลาเจาะที่เหมาะสมของแต่ละ Slot ได้</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — การจัดการตาราง Slot รายคลินิก</span>
+          <span>หน้า 10 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 13: SETTINGS, ADMIN POLICIES & AUDIT LOG
+      ====================================================================== -->
+      <section class="slide" data-title="การตั้งค่าระบบ นโยบาย Admin & Audit Log">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">10 • การตั้งค่าและความปลอดภัยระบบ</div>
+            <h2 class="slide-title">ตั้งค่าระบบ 4 แท็บ: การแสดงผล • นโยบายคลินิก • เชื่อมต่อ HIS • Audit Log</h2>
+            <p class="slide-subtitle">แยกสิทธิ์การใช้งานชัดเจนระหว่างผู้ใช้ทั่วไป, Admin และ Super Admin เพื่อความปลอดภัยสูงสุด</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">Settings</div><div class="brand-chip-sub">4 Control Tabs</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2 flex-1" style="gap:16px;">
+            <div class="card" style="border-top:4px solid var(--sky);">
+              <div class="flex justify-between items-center" style="margin-bottom:8px;">
+                <div class="card-title" style="margin:0;">แท็บ 1: การแสดงผล &amp; ขนาดตัวอักษร</div>
+                <span class="pill pill-sky">ผู้ใช้ทุกคน</span>
+              </div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--sky);">✓</span><span>ปรับขนาดตัวอักษร <strong>100% / 125% / 150% / 200%</strong> บันทึกอัตโนมัติตามเครื่อง</span></li>
+                <li><span class="check-dot" style="background:var(--sky);">✓</span><span>เปิด/ปิดโหมด <strong>Key Enter Set Focus</strong> (กด Enter เลื่อนช่องอัตโนมัติทุกฟอร์ม)</span></li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-top:4px solid var(--indigo);">
+              <div class="flex justify-between items-center" style="margin-bottom:8px;">
+                <div class="card-title" style="margin:0;">แท็บ 2: จัดการคลินิก &amp; นโยบาย</div>
+                <span class="pill pill-indigo">Admin เท่านั้น</span>
+              </div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--indigo);">✓</span><span><strong>เปิด/ปิดการนัดคลินิกอื่น</strong> (ค่าเริ่มต้น: ปิด — อนุญาตเฉพาะ Slot ตนเอง + LAB + X-RAY)</span></li>
+                <li><span class="check-dot" style="background:var(--indigo);">✓</span><span>กำหนดรหัส <code>dct</code> ที่มีสิทธิ์ Admin, เปิดใช้งานคลินิกในระบบ Slot</span></li>
+                <li><span class="check-dot" style="background:var(--indigo);">✓</span><span>ตั้งค่า <code>hi.hi_setup</code> (<code>HISLOT</code>) และ <strong>LINE หมอพร้อม (MOPH API)</strong></span></li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-top:4px solid var(--amber);">
+              <div class="flex justify-between items-center" style="margin-bottom:8px;">
+                <div class="card-title" style="margin:0;">แท็บ 3: ตั้งค่าเชื่อมต่อ HIS / ทดสอบ</div>
+                <span class="pill pill-amber">Super Admin</span>
+              </div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--amber);">✓</span><span>ตั้งค่า Host / Port / User / Database ของฐานข้อมูล MariaDB HI</span></li>
+                <li><span class="check-dot" style="background:var(--amber);">✓</span><span>ปุ่มทดสอบการเชื่อมต่อ (Test Connection) และตรวจสอบตาราง <code>oapp</code> ได้จากหน้าเว็บ</span></li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-top:4px solid var(--green);">
+              <div class="flex justify-between items-center" style="margin-bottom:8px;">
+                <div class="card-title" style="margin:0;">แท็บ 4: ประวัติการทำงาน (Audit Log)</div>
+                <span class="pill pill-green">ตรวจสอบย้อนหลัง</span>
+              </div>
+              <ul class="check-list" style="font-size:13.5px;">
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ค้นหาประวัติการ <strong>สร้าง / ย้าย / ลบ</strong> รายการนัดตามช่วงวันที่, HN, คลินิก และผู้ทำรายการ</span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ช่วยตรวจสอบความถูกต้องและยืนยันความโปร่งใสในการใช้งานระบบนัดหมาย</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — การตั้งค่าระบบและ Audit Log</span>
+          <span>หน้า 11 / 12</span>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SLIDE 14: END-TO-END SUMMARY & CLOSING
+      ====================================================================== -->
+      <section class="slide" data-title="สรุป Flow การทำงานทั้งระบบ & เคล็ดลับเริ่มต้น">
+        <div class="slide-top">
+          <div>
+            <div class="slide-kicker">11 • สรุปการใช้งาน</div>
+            <h2 class="slide-title">สรุป End-to-End Workflow ระบบ HiSlot (Slot Time)</h2>
+            <p class="slide-subtitle">ภาพรวมการทำงานตั้งแต่ต้นจนจบ สำหรับเจ้าหน้าที่คลินิก ผู้บริหาร และผู้ดูแลระบบ</p>
+          </div>
+          <div class="brand-chip">
+            <img src="images/logo-mini.png" alt="Logo">
+            <div><div class="brand-chip-text">HiSlot</div><div class="brand-chip-sub">Summary</div></div>
+          </div>
+        </div>
+
+        <div class="slide-body">
+          <div class="flow-row" style="margin-top:6px;">
+            <div class="flow-node" style="border-top:4px solid var(--navy); background:#f8fafc;">
+              <div class="flow-num" style="background:var(--navy);">1</div>
+              <div style="font-size:15px; font-weight:800; color:var(--navy);">รับผู้ป่วย / เปิดจาก HIS</div>
+              <div style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">ส่ง HN/VN/คลินิกมาอัตโนมัติ หรือค้นหา HN ในหน้าเว็บ</div>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node" style="border-top:4px solid var(--sky); background:#f0f9ff;">
+              <div class="flow-num" style="background:var(--sky);">2</div>
+              <div style="font-size:15px; font-weight:800; color:var(--navy);">เลือกวัน &amp; Slot ว่าง</div>
+              <div style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">ข้ามวันหยุดอัตโนมัติ เช็กนัดซ้ำ/เวลาชนทันทีด้วย <kbd>←</kbd> <kbd>→</kbd></div>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node" style="border-top:4px solid var(--amber); background:#fffbeb;">
+              <div class="flow-num" style="background:var(--amber);">3</div>
+              <div style="font-size:15px; font-weight:800; color:var(--navy);">สั่ง LAB / X-RAY</div>
+              <div style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">กด <kbd>F9</kbd> พิมพ์ 7/8 หรือ <kbd>Ins</kbd> เลือกชุด Lab Routine</div>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node" style="border-top:4px solid var(--green); background:#f0fdf4;">
+              <div class="flow-num" style="background:var(--green);">4</div>
+              <div style="font-size:15px; font-weight:800; color:var(--navy);">บันทึก &amp; ส่งใบนัด</div>
+              <div style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">กด <kbd>F10</kbd> → <kbd>Enter</kbd> บันทึก HIS + พิมพ์ A5 + LINE หมอพร้อม</div>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node" style="border-top:4px solid var(--indigo); background:#eef2ff;">
+              <div class="flow-num" style="background:var(--indigo);">5</div>
+              <div style="font-size:15px; font-weight:800; color:var(--navy);">ติดตาม &amp; รายงาน</div>
+              <div style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">ดู Dashboard รายวัน, Executive Report และ Audit Log</div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:auto; gap:20px;">
+            <div class="card" style="background:linear-gradient(135deg, #0f2544 0%, #1d4ed8 100%); color:#fff; border:none;">
+              <div style="font-size:17px; font-weight:800; margin-bottom:8px;">3 เคล็ดลับใช้งานให้คล่องตั้งแต่วันแรก</div>
+              <ul class="check-list" style="color:#e2e8f0; font-size:13.5px;">
+                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">1</span><span>กดปุ่ม <strong style="color:#fff;">?</strong> บนหน้าจอลงนัดได้ทุกเมื่อเพื่อดูคู่มือย่อและตารางเวลานัดขั้นบันได</span></li>
+                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">2</span><span>ปรับขนาดตัวอักษร <strong style="color:#fff;">125%–150%</strong> บนแถบด้านบนหากหน้าจอมีขนาดใหญ่</span></li>
+                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">3</span><span>หากต้องการเลื่อนนัดผู้ป่วย ให้ใช้ปุ่ม <strong style="color:#fde047;">ย้ายนัด</strong> แทนการลบแล้วสร้างใหม่</span></li>
+              </ul>
+            </div>
+
+            <div class="card flex-col justify-between" style="background:#f8fafc;">
+              <div>
+                <div style="font-size:17px; font-weight:800; color:var(--navy); margin-bottom:6px;">ต้องการเปิดใช้งานคลินิกเพิ่ม หรือพบปัญหา?</div>
+                <p style="font-size:14px; color:var(--slate-700); line-height:1.6;">
+                  หากพบข้อความ <strong>"ยังไม่ได้เปิดใช้งานแบบ SLOT TIME"</strong> หรือต้องการปรับโควต้า/เวลาตรวจของคลินิก กรุณาติดต่อผู้ดูแลระบบ (กลุ่มงานดิจิทัล / ศูนย์คอมพิวเตอร์โรงพยาบาล)
+                </p>
+              </div>
+              <div class="flex items-center justify-between" style="padding-top:12px; border-top:1px solid var(--slate-200); margin-top:12px;">
+                <span class="pill pill-green" style="font-size:13px; padding:5px 14px;">ขอบคุณที่รับชม — พร้อมใช้งาน HiSlot</span>
+                <span style="font-size:12.5px; color:var(--slate-500);">Healthcheck: <code>GET /api/health</code></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-foot">
+          <span>HiSlot User Manual — สรุปการใช้งาน</span>
+          <span>หน้า 12 / 12</span>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- ================= BOTTOM PRESENTATION CONTROLS ================= -->
+  <div class="hud-bar">
+    <div class="hud-progress" id="hud-progress" style="width: 7.14%;"></div>
+    <div class="hud-group">
+      <button class="hud-btn" id="btn-prev" title="สไลด์ก่อนหน้า (←)">◀ ก่อนหน้า</button>
+      <div class="hud-counter"><strong id="cur-num">1</strong> / <span id="tot-num">12</span></div>
+      <button class="hud-btn" id="btn-next" title="สไลด์ถัดไป (→ / Space)">ถัดไป ▶</button>
+    </div>
+
+    <div class="hud-group" style="font-size:13px; color:#94a3b8;" id="hud-slide-title">
+      หน้าปก: คู่มือการใช้งานระบบ HiSlot
+    </div>
+
+    <div class="hud-group">
+      <button class="hud-btn" id="btn-grid" title="ดูภาพรวมทุกสไลด์ (G)">⊞ สารบัญ (G)</button>
+      <button class="hud-btn" id="btn-fs" title="เต็มหน้าจอ (F)">⛶ เต็มจอ (F)</button>
+      <button class="hud-btn" id="btn-print" title="สั่งพิมพ์สไลด์">🖨 พิมพ์</button>
+      <a class="hud-btn primary" href="hislot-user-manual-slides.pdf" download="HiSlot-User-Manual-Slides.pdf" style="text-decoration:none;" title="ดาวน์โหลดไฟล์คู่มือ PDF (12 หน้า)">⬇ ดาวน์โหลด PDF</a>
+    </div>
+  </div>
+
+  <!-- ================= SLIDE OVERVIEW GRID ================= -->
+  <div class="grid-overlay" id="grid-overlay">
+    <div class="grid-overlay-head">
+      <div>
+        <h2 style="font-size:22px; font-weight:800;">สารบัญสไลด์คู่มือการใช้งาน HiSlot (12 หน้า)</h2>
+        <div style="font-size:13px; color:#94a3b8;">คลิกที่สไลด์เพื่อข้ามไปหน้านั้นทันที หรือกด Esc เพื่อปิด</div>
+      </div>
+      <button class="hud-btn" id="btn-close-grid">✕ ปิด (Esc)</button>
+    </div>
+    <div class="thumb-grid" id="thumb-grid"></div>
+  </div>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const total = slides.length;
+      let idx = 0;
+
+      const stageWrapper = document.getElementById('stage-wrapper');
+      const viewport = document.getElementById('deck-viewport');
+      const curNum = document.getElementById('cur-num');
+      const totNum = document.getElementById('tot-num');
+      const hudTitle = document.getElementById('hud-slide-title');
+      const progress = document.getElementById('hud-progress');
+      const gridOverlay = document.getElementById('grid-overlay');
+      const thumbGrid = document.getElementById('thumb-grid');
+
+      totNum.textContent = String(total);
+
+      function fitStage() {
+        const pad = 28;
+        const availW = stageWrapper.clientWidth - pad;
+        const availH = stageWrapper.clientHeight - pad;
+        const scale = Math.min(availW / 1280, availH / 720, 1.35);
+        viewport.style.transform = `scale(${Math.max(0.25, scale)})`;
+      }
+
+      function showSlide(nextIdx) {
+        idx = Math.max(0, Math.min(total - 1, nextIdx));
+        slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+        curNum.textContent = String(idx + 1);
+        hudTitle.textContent = slides[idx].dataset.title || '';
+        progress.style.width = `${((idx + 1) / total) * 100}%`;
+        renderThumbs();
+      }
+
+      function renderThumbs() {
+        thumbGrid.innerHTML = slides.map((s, i) => `
+          <div class="thumb-card ${i === idx ? 'current' : ''}" data-go="${i}">
+            <div class="thumb-num">สไลด์ ${i + 1} / ${total}</div>
+            <div class="thumb-title">${s.dataset.title || `หน้า ${i + 1}`}</div>
+          </div>
+        `).join('');
+        thumbGrid.querySelectorAll('[data-go]').forEach(el => {
+          el.onclick = () => {
+            showSlide(Number(el.dataset.go));
+            gridOverlay.classList.remove('open');
+          };
+        });
+      }
+
+      document.getElementById('btn-prev').onclick = () => showSlide(idx - 1);
+      document.getElementById('btn-next').onclick = () => showSlide(idx + 1);
+      document.getElementById('btn-grid').onclick = () => gridOverlay.classList.toggle('open');
+      document.getElementById('btn-close-grid').onclick = () => gridOverlay.classList.remove('open');
+      document.getElementById('btn-print').onclick = () => window.print();
+      document.getElementById('btn-fs').onclick = () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      };
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          gridOverlay.classList.remove('open');
+          return;
+        }
+        if (e.key === 'g' || e.key === 'G') {
+          gridOverlay.classList.toggle('open');
+          return;
+        }
+        if (e.key === 'f' || e.key === 'F') {
+          document.getElementById('btn-fs').click();
+          return;
+        }
+        if (gridOverlay.classList.contains('open')) return;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'PageDown') {
+          e.preventDefault();
+          showSlide(idx + 1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+          e.preventDefault();
+          showSlide(idx - 1);
+        } else if (e.key === 'Home') {
+          showSlide(0);
+        } else if (e.key === 'End') {
+          showSlide(total - 1);
+        }
+      });
+
+      window.addEventListener('resize', fitStage);
+      fitStage();
+      showSlide(0);
+    })();
+  </script>
+</body>
+</html>

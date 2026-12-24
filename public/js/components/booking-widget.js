@@ -18,8 +18,9 @@ import { openDeleteOappModal } from './delete-oapp-modal.js';
 import { openRescheduleOappModal } from './reschedule-modal.js';
 import { getSavedClinic, saveSelectedClinic, openRequireClinicModal } from './clinic-picker-modal.js';
 import { attachThaiDatePickers } from './thai-datepicker.js';
+import { startGuidedTour, getBookingSteps } from './guided-tour.js';
 
-const ALL_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30'];
+const ALL_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '11:00'];
 const PRINT_AFTER_STORAGE_KEY = 'hislot_print_after_save';
 const DAY_VIEW_MODE_STORAGE_KEY = 'hislot_day_view_mode';
 
@@ -356,6 +357,8 @@ export async function mountBookingWidget(container, options = {}) {
                 <span class="cal12-legend-item"><i class="cal12-swatch is-today"></i>วันนี้</span>
               </div>
             </div>
+
+            <div id="bw-day-countdown" class="day-countdown-hero hidden" aria-live="polite"></div>
           </div>
 
           <div id="cal12-months" class="cal12-months-scroll">
@@ -395,7 +398,6 @@ export async function mountBookingWidget(container, options = {}) {
                     <div id="bw-day-hero-date" class="day-hero-date">กรุณาจิ้มเลือกวันที่จากปฏิทินด้านซ้าย</div>
                     <div id="bw-day-hero-sub" class="text-sm text-muted">คลิกที่ Slot เพื่อเลือกเวลาและดูรายชื่อคนไข้ใน Slot นั้น</div>
                   </div>
-                  <div id="bw-day-countdown" class="day-countdown-hero hidden" aria-live="polite"></div>
                   <div id="bw-day-mini-kpis" class="day-mini-kpis"></div>
                 </div>
 
@@ -538,15 +540,11 @@ export async function mountBookingWidget(container, options = {}) {
 
               <!-- Middle: Clinic Note + Staging Basket Table -->
               <div class="cockpit-basket-section">
-                <div class="flex justify-between items-center gap-2" style="flex-wrap:wrap; margin-bottom:0.35rem;">
-                  <label class="flex items-center gap-2 text-sm" style="cursor:pointer; font-weight:700; color:#0f172a;">
-                    <input id="bw-chk-include-main" type="checkbox" checked> <span id="bw-include-main-label">รวมนัดคลินิก (Slot)</span>
-                  </label>
-                  <span id="bw-desc-counter" class="badge badge-neutral" style="font-size:0.74rem;">0 / 90</span>
-                </div>
-
                 <div class="form-group" id="bw-main-desc-wrap" style="margin-bottom:0.45rem;">
-                  <input id="bw-dscrptn" class="form-control" maxlength="90" placeholder="หมายเหตุคลินิก เช่น นัดตรวจตามเวลา 09.00 (กรุณามาตรงเวลานัดหมาย)">
+                  <div class="flex items-center gap-2">
+                    <input id="bw-dscrptn" class="form-control" style="flex:1; min-width:0;" maxlength="90" placeholder="หมายเหตุคลินิก เช่น นัดตรวจตามเวลา 09.00 (กรุณามาตรงเวลานัดหมาย)">
+                    <span id="bw-desc-counter" class="badge badge-neutral" style="font-size:0.74rem; flex-shrink:0;">0 / 90</span>
+                  </div>
                 </div>
 
                 <div class="cockpit-basket-scroll" id="bw-basket-wrap" tabindex="0" aria-label="ตารางรายการนัดรวม (ใช้ลูกศรขึ้น/ลงเลือกแถว และกด Delete เพื่อลบ)">
@@ -599,7 +597,6 @@ export async function mountBookingWidget(container, options = {}) {
   const elDescCounter = root.querySelector('#bw-desc-counter');
   const elDayPtsFilter = root.querySelector('#bw-day-pts-filter');
   const elBtnShowAll = root.querySelector('#bw-btn-show-all-appts');
-  const elChkIncludeMain = root.querySelector('#bw-chk-include-main');
 
   // Smart Combobox elements
   const elOtherCln = root.querySelector('#bw-other-cln-input');
@@ -963,10 +960,7 @@ export async function mountBookingWidget(container, options = {}) {
     if (txtEl) txtEl.textContent = labelText;
     const bannerClnEl = root.querySelector('#bw-banner-cln');
     if (bannerClnEl) bannerClnEl.textContent = labelText;
-    const includeMainLbl = root.querySelector('#bw-include-main-label');
-    if (includeMainLbl) {
-      includeMainLbl.textContent = `รวมนัดคลินิก ${getCurrentClinicShortName()} (Slot)`;
-    }
+    syncIncludeMainSlotRule();
 
     const gridEl = root.querySelector('#bw-clinic-grid');
     if (gridEl) {
@@ -1644,14 +1638,17 @@ export async function mountBookingWidget(container, options = {}) {
     } else {
       // Check if own clinic -> own clinic uses Slot above!
       if (clnObj.cln === elCln.value || encodeClinicPreview(clnObj.cln) === encodeClinicPreview(elCln.value)) {
-        state.includeMainSlot = true;
-        elChkIncludeMain.checked = true;
-        if (detail) {
-          elDesc.value = detail.slice(0, 90);
-          state.userEditedDesc = true;
-          updateDescCounter();
+        syncIncludeMainSlotRule();
+        if (hasExistingMainClinicAppt()) {
+          showToast('ผู้ป่วยมีนัดคลินิกหลักในวันที่เลือกแล้ว ไม่ต้องลงนัดคลินิกหลักซ้ำ (สามารถสั่ง LAB / X-RAY เพิ่มได้)', 'info');
+        } else {
+          if (detail) {
+            elDesc.value = detail.slice(0, 90);
+            state.userEditedDesc = true;
+            updateDescCounter();
+          }
+          showToast('คลินิกตัวเองใช้การนัดแบบ Slot ด้านบนแล้ว', 'info');
         }
-        showToast('คลินิกตัวเองใช้การนัดแบบ Slot ด้านบนแล้ว', 'info');
       } else {
         state.basketItems.push({
           uid: Date.now() + Math.random(),
@@ -2292,8 +2289,11 @@ export async function mountBookingWidget(container, options = {}) {
     const curIdx = keys.indexOf(key);
 
     if (key === 'main') {
+      if (!hasExistingMainClinicAppt()) {
+        showToast('บังคับรวมนัดคลินิกหลัก (Slot) เนื่องจากผู้ป่วยยังไม่มีนัดคลินิกนี้ในวันที่เลือก', 'warning');
+        return;
+      }
       state.includeMainSlot = false;
-      elChkIncludeMain.checked = false;
       root.querySelector('#bw-main-desc-wrap').classList.add('hidden');
     } else {
       const uid = Number(key);
@@ -2342,12 +2342,7 @@ export async function mountBookingWidget(container, options = {}) {
           <td class="col-fit font-mono" style="text-align:center;">${escapeHtml(slotTime)}</td>
           <td class="col-desc-compact" data-view-desc="1" title="${escapeHtml(descText)} (คลิกเพื่อดูเต็ม)">${escapeHtml(descText)}</td>
           <td class="col-fit" style="text-align:center;">
-            <button type="button" class="btn-icon-del" id="bw-rm-main-slot" title="ลบนัดแบบ Slot ออกจากตาราง (Del)" aria-label="ลบนัดแบบ Slot">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
+            <span class="badge badge-neutral" style="font-size:0.68rem;" title="บังคับรวมนัดคลินิกหลักเนื่องจากผู้ป่วยยังไม่มีนัดคลินิกนี้ในวันที่เลือก">บังคับ</span>
           </td>
         </tr>
       `);
@@ -2468,11 +2463,24 @@ export async function mountBookingWidget(container, options = {}) {
     });
   }
 
-  elChkIncludeMain.onchange = () => {
-    state.includeMainSlot = elChkIncludeMain.checked;
-    root.querySelector('#bw-main-desc-wrap').classList.toggle('hidden', !state.includeMainSlot);
-    renderBasketTable();
-  };
+  function hasExistingMainClinicAppt(dateStr = elDate.value) {
+    if (!dateStr || !state.patient || !elCln.value) return false;
+    const { sameClinicSlots, sameClinicNormal } = getPatientDateConflicts(dateStr);
+    return sameClinicSlots.length > 0 || sameClinicNormal.length > 0;
+  }
+
+  function syncIncludeMainSlotRule(dateStr = elDate.value) {
+    const alreadyHasMain = hasExistingMainClinicAppt(dateStr);
+    const shouldInclude = !alreadyHasMain;
+    const changed = state.includeMainSlot !== shouldInclude;
+
+    state.includeMainSlot = shouldInclude;
+    root.querySelector('#bw-main-desc-wrap')?.classList.toggle('hidden', !shouldInclude);
+
+    if (changed) {
+      renderBasketTable();
+    }
+  }
 
   // ================= DAY OVERVIEW + SLOT CARDS + FILTERABLE DAY PATIENTS =================
   const MOCK_FIRST_NAMES = [
@@ -2989,13 +2997,9 @@ export async function mountBookingWidget(container, options = {}) {
         const sid = Number(card.dataset.slotId);
         const found = visibleSlots.find(x => x.id === sid);
         if (found) {
-          // Clicking a slot selects it for booking, re-includes Slot if previously removed, and filters patient list
+          // Clicking a slot selects it for booking (following main clinic rule) and filters patient list
           state.filterSlotId = found.id;
-          if (!state.includeMainSlot) {
-            state.includeMainSlot = true;
-            elChkIncludeMain.checked = true;
-            root.querySelector('#bw-main-desc-wrap').classList.remove('hidden');
-          }
+          syncIncludeMainSlotRule();
           selectSlot(found, true);
           renderDayPatientsList();
         }
@@ -3769,6 +3773,7 @@ export async function mountBookingWidget(container, options = {}) {
   }
 
   function renderDateConflictBanner(dateStr) {
+    syncIncludeMainSlotRule(dateStr);
     const el = root.querySelector('#bw-conflict-alert');
     if (!el) return;
     const { sameClinicSlots, sameClinicNormal, otherClinicAppts } = getPatientDateConflicts(dateStr);
@@ -3787,7 +3792,7 @@ export async function mountBookingWidget(container, options = {}) {
     if (sameClinicSlots.length > 0) {
       const times = sameClinicSlots.map(a => a.futimeText || '-').join(', ');
       parts.push(
-        `<div><strong>ห้ามนัด Slot ซ้ำคลินิกเดิม!</strong> ผู้ป่วยมีนัด Slot ของคลินิกนี้ในวันที่ ${escapeHtml(formatThaiDate(dateStr))} (เวลา ${escapeHtml(times)}) อยู่แล้ว</div>`
+        `<div><strong>ผู้ป่วยมีนัด Slot คลินิกนี้แล้ว!</strong> วันที่ ${escapeHtml(formatThaiDate(dateStr))} (เวลา ${escapeHtml(times)}) — ระบบไม่ต้องลงนัดคลินิกหลักซ้ำ <strong>สามารถสั่งเจาะ LAB / X-RAY เพิ่มได้เลย</strong></div>`
       );
     }
     if (sameClinicNormal.length > 0) {
@@ -3799,7 +3804,7 @@ export async function mountBookingWidget(container, options = {}) {
         })
         .join(', ');
       parts.push(
-        `<div><strong>ห้ามนัดซ้ำกับนัดแบบปกติ!</strong> ผู้ป่วยมีนัดแบบปกติของคลินิกนี้ในวันที่ ${escapeHtml(formatThaiDate(dateStr))} (${escapeHtml(details)}) อยู่แล้ว ไม่สามารถลงนัดซ้ำได้</div>`
+        `<div><strong>ผู้ป่วยมีนัดปกติคลินิกนี้แล้ว!</strong> วันที่ ${escapeHtml(formatThaiDate(dateStr))} (${escapeHtml(details)}) — ระบบไม่ต้องลงนัดคลินิกหลักซ้ำ <strong>สามารถสั่งเจาะ LAB / X-RAY เพิ่มได้เลย</strong></div>`
       );
     }
     if (timeOverlaps.length > 0) {
@@ -4259,7 +4264,12 @@ export async function mountBookingWidget(container, options = {}) {
               <div style="font-size:0.78rem; color:#bae6fd;">สรุปโครงสร้างหน้าจอ คีย์ลัด การย้ายนัด กฎความปลอดภัย และ Flow การทำงานของระบบ</div>
             </div>
           </div>
-          <button type="button" class="btn btn-sm" id="sg-close" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3);">ปิด</button>
+          <div class="flex items-center gap-2">
+            <button type="button" class="btn btn-sm" id="sg-start-tour" style="background:#0284c7; color:#fff; border:1px solid #38bdf8; font-weight:700;">🧭 พาทัวร์หน้านี้</button>
+            <a href="/docs/hislot-user-manual-slides.html" target="_blank" rel="noopener" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3); text-decoration:none;">เปิดสไลด์คู่มือ</a>
+            <a href="/docs/hislot-user-manual-slides.pdf" download="HiSlot-User-Manual-Slides.pdf" class="btn btn-sm" style="background:#16a34a; color:#fff; border:1px solid #22c55e; text-decoration:none; font-weight:700;">⬇ ดาวน์โหลด PDF</a>
+            <button type="button" class="btn btn-sm" id="sg-close" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3);">ปิด</button>
+          </div>
         </div>
 
         <!-- Guide Tabs -->
@@ -4374,15 +4384,15 @@ export async function mountBookingWidget(container, options = {}) {
                     </tr>
                     <tr>
                       <td><span class="badge badge-success">11:00 - 12:00 น.</span></td>
-                      <td><span class="text-muted">ไม่แนะนำเจาะเลือดงดอาหาร</span></td>
+                      <td><span class="badge badge-warning">09:00 / 09:30 / 10:00</span></td>
                       <td><span class="badge badge-indigo">10:00 น.</span> (ก่อน 1 ชม.)</td>
-                      <td>เหมาะสำหรับนัดติดตามอาการ / รับยา / X-RAY</td>
+                      <td>เจาะเลือดเสร็จรอผลทันพบแพทย์ 11:00 น.</td>
                     </tr>
                     <tr>
                       <td><span class="badge badge-success">13:00 - 14:00 น.</span></td>
-                      <td><span class="text-muted">ไม่แนะนำเจาะเลือดงดอาหาร</span></td>
-                      <td><span class="badge badge-indigo">11:00 น.</span> (เลี่ยงพักเที่ยง)</td>
-                      <td>พักเที่ยง 12:00–13:00 น. จึงนัด X-RAY ก่อนพัก</td>
+                      <td><span class="badge badge-warning">11:00</span></td>
+                      <td><span class="badge badge-indigo">12:00 น.</span> (ก่อน 1 ชม.)</td>
+                      <td>เจาะเลือดก่อนพักเที่ยง รอผลทันพบแพทย์ 13:00 น.</td>
                     </tr>
                   </tbody>
                 </table>
@@ -4536,6 +4546,13 @@ export async function mountBookingWidget(container, options = {}) {
       document.removeEventListener('keydown', onEsc);
       backdrop.remove();
     };
+    const btnStartTour = backdrop.querySelector('#sg-start-tour');
+    if (btnStartTour) {
+      btnStartTour.onclick = () => {
+        close();
+        startGuidedTour(getBookingSteps(), { navigate: null, getCurrentView: () => 'booking' });
+      };
+    }
     const onEsc = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -4741,12 +4758,13 @@ export async function mountBookingWidget(container, options = {}) {
       showToast(`วันที่ ${formatThaiDate(elDate.value)} เป็นวันหยุด (${reason}) ไม่สามารถบันทึกนัดได้`, 'error');
       return;
     }
+    syncIncludeMainSlotRule(elDate.value);
     if (state.includeMainSlot && !state.selectedSlot) {
       showToast('กรุณาเลือกช่วงเวลา Slot', 'warning');
       return;
     }
     if (!state.includeMainSlot && state.basketItems.length === 0) {
-      showToast('กรุณาเลือกอย่างน้อย 1 รายการนัด', 'warning');
+      showToast('ผู้ป่วยมีนัดคลินิกนี้ในวันที่เลือกแล้ว กรุณาเพิ่มรายการ LAB / X-RAY ที่ต้องการสั่งเพิ่มอย่างน้อย 1 รายการ', 'warning');
       return;
     }
 
@@ -4879,9 +4897,7 @@ export async function mountBookingWidget(container, options = {}) {
     state.entryClinic = null;
     state.entrySubItem = null;
     state.userEditedDesc = false;
-    state.includeMainSlot = true;
-    elChkIncludeMain.checked = true;
-    root.querySelector('#bw-main-desc-wrap').classList.remove('hidden');
+    syncIncludeMainSlotRule(elDate.value);
     elOtherCln.value = '';
     syncOtherClnClearBtn();
     elOtherSub.value = '';

@@ -85,7 +85,8 @@ function buildGeneratedSlots({
     // Smart hospital LAB presets per user specification:
     // 09:00 -> LAB 06:30, 07:00, 07:30 + XRAY 1 hr before
     // 10:00 -> LAB 07:30, 08:00, 08:30 + XRAY 1 hr before
-    // 11:00+ -> XRAY 1 hr before (LAB optional off by default, configurable manually)
+    // 11:00 -> LAB 09:00, 09:30, 10:00 + XRAY 1 hr before
+    // 13:00 -> LAB 11:00 + XRAY 1 hr before
     let allowLab = 0;
     let labTimes = '';
     if (sHhmm === '09:00') {
@@ -94,23 +95,20 @@ function buildGeneratedSlots({
     } else if (sHhmm === '10:00') {
       allowLab = 1;
       labTimes = '07:30,08:00,08:30';
+    } else if (sHhmm === '11:00') {
+      allowLab = 1;
+      labTimes = '09:00,09:30,10:00';
+    } else if (sHhmm === '13:00') {
+      allowLab = 1;
+      labTimes = '11:00';
     } else if (cursor < 10 * 60) {
       allowLab = 1;
       labTimes = '06:30,07:00,07:30';
     }
 
-    // Smart X-RAY lead time: default 60 mins before exam,
-    // but if 60 mins before falls inside lunch break (e.g. 13:00 - 14:00 -> 12:00 break), schedule at 11:00 (120 mins before)
-    let xrayBeforeMins = 60;
-    const defaultXrayM = cursor - 60;
-    if (sHhmm === '13:00' || (brkStartM >= 0 && brkEndM > brkStartM && defaultXrayM >= brkStartM && defaultXrayM < brkEndM)) {
-      const targetXrayM = brkStartM >= 0 ? Math.max(0, brkStartM - 60) : Math.max(0, cursor - 120);
-      xrayBeforeMins = cursor - targetXrayM;
-    }
-    const xrayTimeDot = minutesToHhmm(Math.max(0, cursor - xrayBeforeMins)).replace(':', '.');
-    const xrayInstr = xrayBeforeMins === 60
-      ? 'หากมีนัด X-RAY ให้มาก่อนตรวจ 1 ชม.'
-      : `หากมีนัด X-RAY ให้มาเวลา ${xrayTimeDot} น.`;
+    // X-RAY lead time: 60 mins (1 hr) before exam
+    const xrayBeforeMins = 60;
+    const xrayInstr = 'หากมีนัด X-RAY ให้มาก่อนตรวจ 1 ชม.';
 
     generated.push({
       slot_no: slotNo++,
@@ -276,7 +274,39 @@ export default async function slotsRoutes(fastify) {
     const endTime = normalizeSqlTime(b.end_time || '10:00');
     const sShort = startTime.slice(0, 5);
     const eShort = endTime.slice(0, 5);
+    const startMin = parseHhmmToMinutes(sShort);
+    const endMin = parseHhmmToMinutes(eShort);
+    if (startMin < 0 || endMin < 0 || startMin >= endMin) {
+      return reply.code(400).send({ error: `เวลาเริ่ม (${sShort}) ต้องน้อยกว่าเวลาสิ้นสุด (${eShort})` });
+    }
     const isBreak = b.is_break ? 1 : 0;
+    const activeDaysStr = String(b.active_days || '1,2,3,4,5');
+    const isActiveFlag = b.is_active !== undefined ? (b.is_active ? 1 : 0) : 1;
+
+    // Check overlapping active slots in the same clinic on shared active days
+    if (isActiveFlag) {
+      const existingSlots = await query(
+        'SELECT id, slot_label, start_time, end_time, active_days FROM slot_setup WHERE BINARY cln = ? AND is_active = 1',
+        [cln]
+      );
+      const reqDays = new Set(activeDaysStr.split(',').map(s => s.trim()).filter(Boolean));
+      const conflict = existingSlots.find(s => {
+        const sStart = parseHhmmToMinutes(String(s.start_time || '').slice(0, 5));
+        const sEnd = parseHhmmToMinutes(String(s.end_time || '').slice(0, 5));
+        if (sStart < 0 || sEnd < 0) return false;
+        const timeOverlap = startMin < sEnd && endMin > sStart;
+        if (!timeOverlap) return false;
+        const sDays = String(s.active_days || '1,2,3,4,5').split(',').map(x => x.trim()).filter(Boolean);
+        return sDays.some(d => reqDays.has(d));
+      });
+      if (conflict) {
+        return reply.code(409).send({
+          error: `ช่วงเวลา ${sShort} - ${eShort} ซ้อนทับกับ Slot เดิม (${conflict.slot_label || `${String(conflict.start_time).slice(0, 5)} - ${String(conflict.end_time).slice(0, 5)}`}) ในคลินิกนี้`,
+          code: 'SLOT_TIME_OVERLAP',
+        });
+      }
+    }
+
     const label = b.slot_label || (isBreak ? `${sShort} - ${eShort} (พัก)` : `${sShort} - ${eShort}`);
     const futimeInt = b.futime_int ? Number(b.futime_int) : timeStrToInt(sShort);
     const maxQuota = isBreak ? 0 : Math.max(0, Number(b.max_quota ?? 20));
@@ -328,7 +358,40 @@ export default async function slotsRoutes(fastify) {
     const cur = existing[0];
     const startTime = b.start_time ? normalizeSqlTime(b.start_time) : cur.start_time;
     const endTime = b.end_time ? normalizeSqlTime(b.end_time) : cur.end_time;
+    const sShort = String(startTime).slice(0, 5);
+    const eShort = String(endTime).slice(0, 5);
+    const startMin = parseHhmmToMinutes(sShort);
+    const endMin = parseHhmmToMinutes(eShort);
+    if (startMin < 0 || endMin < 0 || startMin >= endMin) {
+      return reply.code(400).send({ error: `เวลาเริ่ม (${sShort}) ต้องน้อยกว่าเวลาสิ้นสุด (${eShort})` });
+    }
     const isBreak = b.is_break !== undefined ? (b.is_break ? 1 : 0) : cur.is_break;
+    const activeDaysStr = String(b.active_days ?? cur.active_days ?? '1,2,3,4,5');
+    const isActiveFlag = b.is_active !== undefined ? (b.is_active ? 1 : 0) : Number(cur.is_active || 0);
+
+    if (isActiveFlag) {
+      const otherSlots = await query(
+        'SELECT id, slot_label, start_time, end_time, active_days FROM slot_setup WHERE BINARY cln = ? AND is_active = 1 AND id != ?',
+        [cur.cln, id]
+      );
+      const reqDays = new Set(activeDaysStr.split(',').map(s => s.trim()).filter(Boolean));
+      const conflict = otherSlots.find(s => {
+        const sStart = parseHhmmToMinutes(String(s.start_time || '').slice(0, 5));
+        const sEnd = parseHhmmToMinutes(String(s.end_time || '').slice(0, 5));
+        if (sStart < 0 || sEnd < 0) return false;
+        const timeOverlap = startMin < sEnd && endMin > sStart;
+        if (!timeOverlap) return false;
+        const sDays = String(s.active_days || '1,2,3,4,5').split(',').map(x => x.trim()).filter(Boolean);
+        return sDays.some(d => reqDays.has(d));
+      });
+      if (conflict) {
+        return reply.code(409).send({
+          error: `ช่วงเวลา ${sShort} - ${eShort} ซ้อนทับกับ Slot เดิม (${conflict.slot_label || `${String(conflict.start_time).slice(0, 5)} - ${String(conflict.end_time).slice(0, 5)}`}) ในคลินิกนี้`,
+          code: 'SLOT_TIME_OVERLAP',
+        });
+      }
+    }
+
     const futimeInt = b.start_time ? timeStrToInt(startTime.slice(0, 5)) : Number(b.futime_int ?? cur.futime_int);
 
     await query(

@@ -62,6 +62,28 @@ export async function ensureSlotTablesAndSeed(logger = console) {
     }
   }
 
+  // Upgrade legacy default 11:00 and 13:00 slots that had LAB disabled (empty lab_times) to the new hospital LAB presets
+  await pool.query(
+    `UPDATE slot_setup
+        SET allow_lab = 1,
+            lab_times = '09:00,09:30,10:00',
+            xray_before_mins = 60,
+            print_instruction = 'กรุณามาตรงเวลานัดหมาย หากมีนัดเจาะ LAB ให้มาตรงเวลาเจาะเลือด หากมีนัด X-RAY ให้มาก่อนเวลาตรวจ 1 ชม.'
+      WHERE is_break = 0
+        AND start_time = '11:00:00'
+        AND (allow_lab = 0 OR TRIM(COALESCE(lab_times, '')) = '')`
+  );
+  await pool.query(
+    `UPDATE slot_setup
+        SET allow_lab = 1,
+            lab_times = '11:00',
+            xray_before_mins = 60,
+            print_instruction = 'กรุณามาตรงเวลานัดหมาย หากมีนัดเจาะ LAB ให้มาตรงเวลาเจาะเลือด หากมีนัด X-RAY ให้มาก่อนเวลาตรวจ 1 ชม.'
+      WHERE is_break = 0
+        AND start_time = '13:00:00'
+        AND (allow_lab = 0 OR TRIM(COALESCE(lab_times, '')) = '')`
+  );
+
   // Seed default HISLOT entry in hi.hi_setup if table exists and entry is missing
   try {
     const [hiSetupRows] = await pool.query(
