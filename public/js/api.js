@@ -538,31 +538,154 @@ function initGlobalTableUX() {
 
   document.addEventListener('scroll', hideTooltip, true);
 
-  // ---------- 3) Drag-to-resize columns on ALL HTML <table> headers ----------
+  // ---------- 3) Column Resize & Double-Click Auto-Fit (Tabulator + HTML <table>) ----------
+  function measureNaturalCellWidth(el) {
+    if (!el) return 0;
+    const prevStyle = {
+      width: el.style.width,
+      minWidth: el.style.minWidth,
+      maxWidth: el.style.maxWidth,
+      overflow: el.style.overflow,
+    };
+    el.style.width = 'auto';
+    el.style.minWidth = '0px';
+    el.style.maxWidth = 'none';
+    el.style.overflow = 'visible';
+
+    const innerEllipsis = el.querySelectorAll('.cell-ellipsis, .cell-nowrap');
+    const savedInner = [];
+    innerEllipsis.forEach(sp => {
+      savedInner.push([sp, sp.style.maxWidth, sp.style.overflow]);
+      sp.style.maxWidth = 'none';
+      sp.style.overflow = 'visible';
+    });
+
+    const w = Math.max(el.scrollWidth, Math.ceil(el.getBoundingClientRect().width));
+
+    for (const [sp, mw, ov] of savedInner) {
+      sp.style.maxWidth = mw;
+      sp.style.overflow = ov;
+    }
+    el.style.width = prevStyle.width;
+    el.style.minWidth = prevStyle.minWidth;
+    el.style.maxWidth = prevStyle.maxWidth;
+    el.style.overflow = prevStyle.overflow;
+    return w;
+  }
+
+  // 3a) Tabulator: double-click on .tabulator-col-resize-handle -> auto-fit column to full content
+  document.addEventListener('dblclick', (e) => {
+    const handle = e.target.closest('.tabulator-col-resize-handle');
+    if (!handle) return;
+    const tabEl = handle.closest('.tabulator');
+    const tab = tabEl && window.Tabulator?.findTable?.(tabEl)?.[0];
+    if (!tab) return;
+
+    const prevEl = handle.previousElementSibling;
+    if (!prevEl) return;
+    const field = prevEl.getAttribute('tabulator-field');
+    let col = field ? tab.getColumn(field) : null;
+    if (!col) {
+      col = tab.getColumns().find(c => c.getElement() === prevEl) || null;
+    }
+    if (!col) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const colDef = col.getDefinition() || {};
+    const minW = Number(colDef.minWidth || 60);
+    let maxW = minW;
+
+    const headerEl = col.getElement();
+    const titleEl = headerEl?.querySelector('.tabulator-col-title');
+    if (titleEl) {
+      maxW = Math.max(maxW, titleEl.scrollWidth + 28);
+    }
+
+    const cells = col.getCells() || [];
+    for (const cellComp of cells) {
+      const cellEl = cellComp.getElement();
+      if (!cellEl) continue;
+      const cs = window.getComputedStyle(cellEl);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const inner = cellEl.querySelector('.cell-ellipsis, .cell-nowrap');
+      if (inner) {
+        const prevMw = inner.style.maxWidth;
+        const prevOv = inner.style.overflow;
+        inner.style.maxWidth = 'none';
+        inner.style.overflow = 'visible';
+        maxW = Math.max(maxW, Math.ceil(inner.scrollWidth + padX + 8));
+        inner.style.maxWidth = prevMw;
+        inner.style.overflow = prevOv;
+      } else {
+        maxW = Math.max(maxW, Math.ceil(cellEl.scrollWidth + 8));
+      }
+    }
+
+    const idealW = Math.min(720, Math.max(minW, maxW));
+    col.setWidth(idealW);
+  }, true);
+
+  // 3b) HTML <table>: drag right border of <th> to resize, double-click right border to auto-fit
   let resizeState = null;
 
   function isOnThResizeEdge(th, clientX) {
     const rect = th.getBoundingClientRect();
-    return rect.right - clientX <= 7 && rect.right - clientX >= -2;
+    return rect.right - clientX <= 10 && rect.right - clientX >= -3;
+  }
+
+  function getHtmlColMinWidth(th) {
+    if (th.classList.contains('col-note-compact')) return 175;
+    if (th.classList.contains('col-desc-compact')) return 140;
+    return 52;
+  }
+
+  function lockHtmlTableWidths(table) {
+    if (!table || table.dataset.hislotWidthsLocked === '1') return;
+    const ths = [...table.querySelectorAll('thead tr:first-child th')];
+    const widths = ths.map(h => Math.max(40, Math.round(h.getBoundingClientRect().width)));
+    table.style.tableLayout = 'fixed';
+    table.style.width = 'max-content';
+    table.style.minWidth = '100%';
+    ths.forEach((h, i) => {
+      const w = widths[i];
+      h.style.width = `${w}px`;
+      h.style.minWidth = `${w}px`;
+      h.style.maxWidth = `${w}px`;
+      table.querySelectorAll('tbody tr').forEach(tr => {
+        const td = tr.children[i];
+        if (td) {
+          td.style.width = `${w}px`;
+          td.style.minWidth = `${w}px`;
+          td.style.maxWidth = `${w}px`;
+        }
+      });
+    });
+    table.dataset.hislotWidthsLocked = '1';
+  }
+
+  function applyHtmlColWidth(table, th, colIdx, nextW) {
+    th.style.width = `${nextW}px`;
+    th.style.minWidth = `${nextW}px`;
+    th.style.maxWidth = `${nextW}px`;
+    if (table) {
+      table.querySelectorAll('tbody tr').forEach(tr => {
+        const td = tr.children[colIdx];
+        if (td) {
+          td.style.width = `${nextW}px`;
+          td.style.minWidth = `${nextW}px`;
+          td.style.maxWidth = `${nextW}px`;
+        }
+      });
+    }
   }
 
   document.addEventListener('mousemove', (e) => {
     if (resizeState) {
       const { th, table, colIdx, startX, startW, minW } = resizeState;
       const nextW = Math.max(minW, Math.round(startW + (e.clientX - startX)));
-      th.style.width = `${nextW}px`;
-      th.style.minWidth = `${nextW}px`;
-      th.style.maxWidth = `${nextW}px`;
-      if (table) {
-        table.querySelectorAll('tbody tr').forEach(tr => {
-          const td = tr.children[colIdx];
-          if (td) {
-            td.style.width = `${nextW}px`;
-            td.style.minWidth = `${nextW}px`;
-            td.style.maxWidth = `${nextW}px`;
-          }
-        });
-      }
+      applyHtmlColWidth(table, th, colIdx, nextW);
       return;
     }
     if (dragState?.dragged) return;
@@ -582,15 +705,36 @@ function initGlobalTableUX() {
     e.stopPropagation();
     const table = th.closest('table');
     const colIdx = Array.prototype.indexOf.call(th.parentElement.children, th);
+    lockHtmlTableWidths(table);
     const startW = Math.round(th.getBoundingClientRect().width);
-    const minW = th.classList.contains('col-note-compact')
-      ? 175
-      : th.classList.contains('col-desc-compact')
-        ? 140
-        : 52;
+    const minW = getHtmlColMinWidth(th);
     resizeState = { th, table, colIdx, startX: e.clientX, startW, minW };
     document.body.classList.add('is-col-resizing');
     hideTooltip();
+  }, true);
+
+  document.addEventListener('dblclick', (e) => {
+    const th = e.target.closest('table thead th');
+    if (!th || th.closest('.tabulator')) return;
+    if (!isOnThResizeEdge(th, e.clientX)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    const table = th.closest('table');
+    if (!table) return;
+    const colIdx = Array.prototype.indexOf.call(th.parentElement.children, th);
+    lockHtmlTableWidths(table);
+
+    const minW = getHtmlColMinWidth(th);
+    let maxW = Math.max(minW, measureNaturalCellWidth(th) + 12);
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      const td = tr.children[colIdx];
+      if (td) {
+        maxW = Math.max(maxW, measureNaturalCellWidth(td) + 14);
+      }
+    });
+    const idealW = Math.min(720, Math.max(minW, Math.ceil(maxW)));
+    applyHtmlColWidth(table, th, colIdx, idealW);
   }, true);
 
   const endResize = () => {

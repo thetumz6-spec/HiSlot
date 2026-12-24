@@ -763,7 +763,7 @@ a { color: var(--primary); text-decoration: none; }
 .tabulator-row .tabulator-cell {
   padding: 0.45rem 0.65rem !important;
   white-space: nowrap !important;
-  text-overflow: clip !important;
+  text-overflow: ellipsis !important;
   line-height: 1.35;
 }
 .tabulator .tabulator-header .tabulator-col .tabulator-col-title {
@@ -1620,6 +1620,23 @@ body.is-col-resizing * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.tabulator .tabulator-col-resize-handle {
+  width: 10px !important;
+  margin-left: -5px !important;
+  margin-right: -5px !important;
+  cursor: col-resize !important;
+  z-index: 15;
+  transition: background 0.12s ease;
+}
+.tabulator .tabulator-col-resize-handle:last-of-type {
+  width: 5px !important;
+  margin-left: -5px !important;
+  margin-right: 0 !important;
+}
+.tabulator .tabulator-col-resize-handle:hover,
+.tabulator .tabulator-col-resize-handle:active {
+  background: rgba(2, 132, 199, 0.32) !important;
 }
 .table-cell-tooltip {
   position: fixed;

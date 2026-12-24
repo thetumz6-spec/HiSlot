@@ -39,6 +39,7 @@ function savePrintAfterPref(checked) {
 
 // Short 1-digit clinic shortcuts (0-9) matching hi.cln
 const SHORT_CLINIC_MAP = {
+  '0': { cln: '00100', name: 'รายละเอียดเพิ่มเติม / อื่นๆ', kind: 'CLINIC' },
   '1': { cln: '10100', name: 'คลินิกตรวจโรคทั่วไป', kind: 'CLINIC' },
   '2': { cln: '20100', name: 'หัตถการ / ER (2+รหัส)', kind: 'PRCD' },
   '3': { cln: '30100', name: 'ห้องผ่าตัด', kind: 'CLINIC' },
@@ -916,15 +917,15 @@ export async function mountBookingWidget(container, options = {}) {
     const subEl = root.querySelector('#bw-sec3-sub');
     const lblEl = root.querySelector('#bw-other-cln-label');
     if (allowed) {
-      titleEl.textContent = 'เพิ่มนัด (F9) [คลินิกอื่น / LAB (7) / X-RAY (8) / หัตถการ (2)]';
-      subEl.innerHTML = 'พิมพ์รหัสย่อ <strong>1-9</strong> หรือรหัสเต็ม <strong>5 หลัก</strong> (กด <strong>Enter</strong> เพื่อเปิดรายการหรือเลือกทันที)';
-      lblEl.textContent = 'รหัสคลินิก (1-9, 7=LAB, 8=XRAY, หรือ 5 หลัก)';
-      elOtherCln.placeholder = 'พิมพ์ 7, 8, 9, E0100 หรือกด Enter...';
+      titleEl.textContent = 'เพิ่มนัด (F9) [คลินิกอื่น / 0=อื่นๆ / LAB (7) / X-RAY (8) / หัตถการ (2)]';
+      subEl.innerHTML = 'พิมพ์รหัสย่อ <strong>0-9</strong> หรือรหัสเต็ม <strong>5 หลัก</strong> (กด <strong>Enter</strong> เพื่อเปิดรายการหรือเลือกทันที)';
+      lblEl.textContent = 'รหัสคลินิก (0=อื่นๆ, 1-9, 7=LAB, 8=XRAY, หรือ 5 หลัก)';
+      elOtherCln.placeholder = 'พิมพ์ 0, 7, 8, 9, E0100 หรือกด Enter...';
     } else {
-      titleEl.textContent = 'เพิ่มนัด (F9) [LAB (7) / X-RAY (8)]';
+      titleEl.textContent = 'เพิ่มนัด (F9) [0=อื่นๆ / LAB (7) / X-RAY (8)]';
       subEl.innerHTML = '';
-      lblEl.textContent = 'ประเภทตรวจ (7 = LAB, 8 = X-RAY)';
-      elOtherCln.placeholder = 'พิมพ์ 7 (LAB) หรือ 8 (X-RAY) หรือกด Enter...';
+      lblEl.textContent = 'ประเภทตรวจ (0 = อื่นๆ, 7 = LAB, 8 = X-RAY)';
+      elOtherCln.placeholder = 'พิมพ์ 0 (อื่นๆ), 7 (LAB) หรือ 8 (X-RAY) หรือกด Enter...';
     }
   }
 
@@ -1002,10 +1003,10 @@ export async function mountBookingWidget(container, options = {}) {
     const q = String(rawQuery || '').trim();
     const qLow = q.toLowerCase();
 
-    // When Admin disables other clinic booking, ONLY allow 7 (LAB) and 8 (X-RAY)
+    // When Admin disables other clinic booking, allow 0 (รายละเอียดเพิ่มเติม / อื่นๆ), 7 (LAB), and 8 (X-RAY)
     const allowedDigits = state.allowOtherClinicBooking
       ? Object.entries(SHORT_CLINIC_MAP)
-      : Object.entries(SHORT_CLINIC_MAP).filter(([d]) => d === '7' || d === '8');
+      : Object.entries(SHORT_CLINIC_MAP).filter(([d]) => d === '0' || d === '7' || d === '8');
 
     const quickList = allowedDigits.map(([digit, info]) => ({
       displayCode: `${digit} / ${info.cln}`,
@@ -1043,6 +1044,10 @@ export async function mountBookingWidget(container, options = {}) {
     const q = String(rawQuery || '').trim();
     if (!q) return null;
     if (!state.allowOtherClinicBooking) {
+      if (q === '0' || q === '00100') {
+        const info = SHORT_CLINIC_MAP['0'];
+        return { cln: info.cln, shortCode: '0', name: info.name, kind: 'CLINIC', oappCln: '0' };
+      }
       if (q === '7' || q === '70100') {
         const info = SHORT_CLINIC_MAP['7'];
         return { cln: info.cln, shortCode: '7', name: info.name, kind: 'LAB', oappCln: '7' };
@@ -1053,8 +1058,8 @@ export async function mountBookingWidget(container, options = {}) {
       }
       return null;
     }
-    // 1-digit shortcut 1-9
-    if (/^[1-9]$/.test(q) && SHORT_CLINIC_MAP[q]) {
+    // 1-digit shortcut 0-9
+    if (/^[0-9]$/.test(q) && SHORT_CLINIC_MAP[q]) {
       const info = SHORT_CLINIC_MAP[q];
       return { cln: info.cln, shortCode: q, name: info.name, kind: info.kind, oappCln: q };
     }
@@ -1139,6 +1144,13 @@ export async function mountBookingWidget(container, options = {}) {
       elEntryLabBar.classList.add('hidden');
       elOtherTime.value = state.selectedSlot?.startShort || '09:00';
       elOtherSub.focus();
+    } else if (choice.shortCode === '0' || choice.cln === '00100') {
+      elOtherSubLabel.textContent = 'รายละเอียดเพิ่มเติม / อื่นๆ (รหัส 0)';
+      elOtherSub.disabled = true;
+      elOtherSub.placeholder = 'พิมพ์รายละเอียดเพิ่มเติมในช่องด้านล่าง';
+      elEntryLabBar.classList.add('hidden');
+      elOtherTime.value = state.selectedSlot?.startShort || '08:00';
+      elOtherDetail.focus();
     } else {
       elOtherSubLabel.textContent = 'ประเภทการนัดคลินิก';
       elOtherSub.disabled = true;
@@ -1528,6 +1540,22 @@ export async function mountBookingWidget(container, options = {}) {
         name: state.entrySubItem.name,
         futime: tVal,
         dscrptn: dscrptn.slice(0, 90),
+      });
+    } else if (clnObj.shortCode === '0' || clnObj.cln === '00100') {
+      if (!detail) {
+        showToast('กรุณากรอกรายละเอียดเพิ่มเติม / อื่นๆ', 'warning');
+        elOtherDetail.focus();
+        return;
+      }
+      state.basketItems.push({
+        uid: Date.now() + Math.random(),
+        kind: 'OTHER_CLINIC',
+        cln: '00100',
+        code: '0',
+        oappCln: '0',
+        name: 'รายละเอียดเพิ่มเติม / อื่นๆ',
+        futime: tVal,
+        dscrptn: detail.slice(0, 90),
       });
     } else {
       // Check if own clinic -> own clinic uses Slot above!
@@ -3168,7 +3196,7 @@ export async function mountBookingWidget(container, options = {}) {
       rowCln === ownCln ||
       rowCln === encodeClinicPreview(ownCln) ||
       (rowSlotCln && rowSlotCln === ownCln) ||
-      (isHiSlotPrep && isSubPrep && !rowSlotCln)
+      (isHiSlotPrep && (isSubPrep || rowCln === '0') && !rowSlotCln)
     );
   }
 

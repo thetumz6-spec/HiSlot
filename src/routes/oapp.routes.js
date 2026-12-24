@@ -313,10 +313,11 @@ export default async function oappRoutes(fastify) {
     const otherClinics = Array.isArray(b.otherClinics) ? b.otherClinics : [];
     const skipMainClinic = Boolean(b.skipMainClinic);
 
-    // Enforce Admin booking policy: when other clinic booking is disabled, allow ONLY own-clinic Slot + LAB (7) + X-RAY (8)
-    if (!config.allowOtherClinicBooking && (otherClinics.length > 0 || prcdItems.length > 0)) {
+    // Enforce Admin booking policy: when other clinic booking is disabled, allow ONLY own-clinic Slot + 0 (รายละเอียดเพิ่มเติม/อื่นๆ) + LAB (7) + X-RAY (8)
+    const disallowedOtherClinics = otherClinics.filter(oc => encodeClinicForOapp(oc.cln) !== '0');
+    if (!config.allowOtherClinicBooking && (disallowedOtherClinics.length > 0 || prcdItems.length > 0)) {
       return reply.code(403).send({
-        error: 'ผู้ดูแลระบบปิดการนัดคลินิกอื่น อนุญาตให้ลงนัดเฉพาะ Slot คลินิกตัวเอง และ LAB (7) / X-RAY (8) เท่านั้น',
+        error: 'ผู้ดูแลระบบปิดการนัดคลินิกอื่น อนุญาตให้ลงนัดเฉพาะ Slot คลินิกตัวเอง, 0 (อื่นๆ) และ LAB (7) / X-RAY (8) เท่านั้น',
         code: 'OTHER_CLINIC_DISABLED',
       });
     }
@@ -352,9 +353,10 @@ export default async function oappRoutes(fastify) {
     }
 
     // Prevent duplicate appointments for otherClinics on the same fudate (both Slot and Normal/Legacy)
+    // Skip duplicate block for cln '0' (รายละเอียดเพิ่มเติม / อื่นๆ) since multiple free-text notes are valid
     for (const oc of otherClinics) {
       const ocRaw = String(oc.cln || '').trim();
-      if (!ocRaw) continue;
+      if (!ocRaw || encodeClinicForOapp(ocRaw) === '0') continue;
       const ocMatchCodes = getOappMatchCodesForClinic(ocRaw);
       if (!ocMatchCodes.length) continue;
       const ocPh = ocMatchCodes.map(() => '?').join(',');
@@ -1526,7 +1528,7 @@ export default async function oappRoutes(fastify) {
       const allowedCodes = getOappMatchCodesForClinic(scopeCln);
       const curCln = String(cur.cln || '').trim();
       const slotCln = String(cur.slot_cln || '').trim();
-      const isSubPrep = itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD';
+      const isSubPrep = itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD' || curCln === '0';
       const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isHiSlotPrep && isSubPrep && !slotCln);
       if (!belongsToClinic) {
         canDelete = false;
@@ -1659,7 +1661,7 @@ export default async function oappRoutes(fastify) {
       const allowedCodes = getOappMatchCodesForClinic(scopeCln);
       const curCln = String(cur.cln || '').trim();
       const slotCln = String(cur.slot_cln || '').trim();
-      const isSubPrep = curItemType === 'LAB' || curItemType === 'XRAY' || curItemType === 'PRCD';
+      const isSubPrep = curItemType === 'LAB' || curItemType === 'XRAY' || curItemType === 'PRCD' || curCln === '0';
       const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isCurHiSlotPrep && isSubPrep && !slotCln);
       if (!belongsToClinic) {
         return reply.code(403).send({
