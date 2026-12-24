@@ -599,24 +599,92 @@ export default async function slotsRoutes(fastify) {
 
     const slotById = new Map(slotRows.map(s => [Number(s.id), s]));
 
-    // Check attached LAB/XRAY/PRCD counts for these patients on this date
+    // Check attached LAB/XRAY/PRCD counts for these patients on this date,
+    // separating LABs attached to THIS clinic vs LABs attached to ANOTHER clinic
     const hns = [...new Set(rows.map(r => r.hn).filter(Boolean))];
     const subMap = new Map();
     if (hns.length > 0) {
-      const subRows = await query(
-        `SELECT hn, LEFT(cln, 1) AS pfx, COUNT(*) AS cnt
-         FROM oapp
-         WHERE fudate = ? AND hn IN (${hns.map(() => '?').join(',')})
-           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2')
-         GROUP BY hn, LEFT(cln, 1)`,
-        [date, ...hns]
-      );
+      const [subRows, slotClinicsAll] = await Promise.all([
+        query(
+          `SELECT o.hn, LEFT(o.cln, 1) AS pfx, o.dscrptn,
+                  ss.cln AS slot_cln,
+                  ov.cln AS visit_cln
+           FROM oapp o
+           LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+           LEFT JOIN ovst ov ON ov.vn = o.vn AND o.vn > 0
+           WHERE o.fudate = ? AND o.hn IN (${hns.map(() => '?').join(',')})
+             AND LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')`,
+          [date, ...hns]
+        ),
+        query('SELECT cln, oapp_cln_code, clinic_name FROM slot_clinic'),
+      ]);
+
+      const clnNameMap = new Map(slotClinicsAll.map(c => [String(c.cln).trim(), c.clinic_name]));
+      const shortToFull = new Map(slotClinicsAll.map(c => [String(c.oapp_cln_code || '').trim(), String(c.cln).trim()]));
+      const normCln = (raw) => {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (clnNameMap.has(s)) return s;
+        if (shortToFull.has(s)) return shortToFull.get(s);
+        if (s.length === 1 && /^[0-9]$/.test(s)) return `${s}0100`;
+        return s;
+      };
+
+      const targetCanonCln = normCln(cln);
+      const unresolvedClns = new Set();
       for (const sr of subRows) {
-        if (!subMap.has(sr.hn)) subMap.set(sr.hn, { lab: 0, xray: 0, prcd: 0 });
+        if (sr.pfx !== '7') continue;
+        const sc = normCln(sr.slot_cln);
+        const vc = normCln(sr.visit_cln);
+        if (sc && !clnNameMap.has(sc)) unresolvedClns.add(sc);
+        if (vc && !clnNameMap.has(vc)) unresolvedClns.add(vc);
+      }
+      if (unresolvedClns.size > 0) {
+        const nmRows = await query(
+          `SELECT cln, TRIM(dspname) AS dspname, TRIM(namecln) AS namecln
+           FROM cln WHERE BINARY cln IN (${[...unresolvedClns].map(() => '?').join(',')})`,
+          [...unresolvedClns]
+        );
+        for (const nr of nmRows) {
+          const code = String(nr.cln || '').trim();
+          if (code) clnNameMap.set(code, nr.dspname || nr.namecln || code);
+        }
+      }
+
+      for (const sr of subRows) {
+        if (!subMap.has(sr.hn)) {
+          subMap.set(sr.hn, {
+            lab: 0,
+            ownLab: 0,
+            unlinkedLab: 0,
+            otherLabsMap: new Map(),
+            xray: 0,
+            prcd: 0,
+          });
+        }
         const m = subMap.get(sr.hn);
-        if (sr.pfx === '7') m.lab = Number(sr.cnt);
-        if (sr.pfx === '8') m.xray = Number(sr.cnt);
-        if (sr.pfx === '2') m.prcd = Number(sr.cnt);
+        if (sr.pfx === '7') {
+          m.lab += 1;
+          const ownerCln = normCln(sr.slot_cln) || normCln(sr.visit_cln) || '';
+          if (ownerCln === targetCanonCln) {
+            m.ownLab += 1;
+          } else if (ownerCln) {
+            if (!m.otherLabsMap.has(ownerCln)) {
+              m.otherLabsMap.set(ownerCln, {
+                cln: ownerCln,
+                clinicName: clnNameMap.get(ownerCln) || ownerCln,
+                count: 0,
+              });
+            }
+            m.otherLabsMap.get(ownerCln).count += 1;
+          } else {
+            m.unlinkedLab += 1;
+          }
+        } else if (sr.pfx === '8') {
+          m.xray += 1;
+        } else if (sr.pfx === '2') {
+          m.prcd += 1;
+        }
       }
     }
 
@@ -625,7 +693,14 @@ export default async function slotsRoutes(fastify) {
       cln,
       count: rows.length,
       patients: rows.map(r => {
-        const sub = subMap.get(r.hn) || { lab: 0, xray: 0, prcd: 0 };
+        const sub = subMap.get(r.hn) || {
+          lab: 0,
+          ownLab: 0,
+          unlinkedLab: 0,
+          otherLabsMap: new Map(),
+          xray: 0,
+          prcd: 0,
+        };
         const ft = Number(r.futime || 0);
         const ftText = ft > 0 ? `${String(ft).padStart(4, '0').slice(0, 2)}:${String(ft).padStart(4, '0').slice(2, 4)}` : '-';
         const matchedSlot = r.slot_id ? slotById.get(Number(r.slot_id)) : null;
@@ -643,6 +718,9 @@ export default async function slotsRoutes(fastify) {
           fuok: Number(r.fuok || 0),
           dscrptn: r.dscrptn || '',
           labCount: sub.lab,
+          ownLabCount: sub.ownLab,
+          unlinkedLabCount: sub.unlinkedLab,
+          otherClinicLabs: [...sub.otherLabsMap.values()],
           xrayCount: sub.xray,
           prcdCount: sub.prcd,
         };

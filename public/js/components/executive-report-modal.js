@@ -1,4 +1,5 @@
-import { api, escapeHtml, showToast, THAI_MONTHS_FULL } from '../api.js';
+import { api, escapeHtml, showToast, formatThaiDate, THAI_MONTHS_FULL } from '../api.js';
+import { openA5PrintModal } from './a5-print.js';
 
 function formatNum(n) {
   return Number(n || 0).toLocaleString('th-TH');
@@ -39,6 +40,12 @@ export function openExecutiveReportModal(options = {}) {
     mockMode: false,
     realData: null,
     data: null,
+    reportTab: options.reportTab || 'summary', // 'summary' | 'cross_lab'
+    crossStatus: 'anomaly', // 'anomaly' | 'cross_clinic' | 'unlinked_lab' | 'matched' | 'all'
+    crossSource: 'all', // 'all' | 'hislot' | 'legacy'
+    crossWrongClnFilter: '',
+    crossSearchQuery: '',
+    crossData: null,
   };
 
   const backdrop = document.createElement('div');
@@ -66,6 +73,16 @@ export function openExecutiveReportModal(options = {}) {
         </div>
       </div>
 
+      <!-- Report Mode Tabs -->
+      <div class="exec-report-tabs" id="exec-report-tabs">
+        <button type="button" class="exec-report-tab ${state.reportTab === 'summary' ? 'active' : ''}" data-rtab="summary">
+          สรุปยอดนัด (Slot vs ปกติ)
+        </button>
+        <button type="button" class="exec-report-tab ${state.reportTab === 'cross_lab' ? 'active' : ''}" data-rtab="cross_lab">
+          ตรวจนัด 2 คลินิก &amp; LAB ข้ามคลินิก
+        </button>
+      </div>
+
       <!-- Controls & Filters Bar -->
       <div class="exec-controls-bar">
         <div class="exec-seg-group" id="exec-view-seg">
@@ -83,7 +100,7 @@ export function openExecutiveReportModal(options = {}) {
           <div id="exec-cln-results" class="search-results hidden" style="min-width:250px;"></div>
         </div>
 
-        <div class="search-wrap" style="min-width:225px; max-width:280px;">
+        <div class="search-wrap" id="exec-dct-wrap" style="min-width:225px; max-width:280px;">
           <div class="input-clear-wrap">
             <input id="exec-dct-input" class="form-control" style="padding:0.35rem 1.85rem 0.35rem 0.65rem; font-size:0.84rem;" placeholder="ทุกแพทย์/พยาบาล (พิมพ์ค้นหา...)" autocomplete="off">
             <button type="button" id="exec-dct-clear" class="input-clear-btn hidden" tabindex="-1" title="แสดงทุกแพทย์/พยาบาล" aria-label="แสดงทุกแพทย์/พยาบาล">&times;</button>
@@ -101,6 +118,23 @@ export function openExecutiveReportModal(options = {}) {
           <span class="toggle-track"></span>
           <span style="font-size:0.8rem; font-weight:700; white-space:nowrap;">จำลองข้อมูล (Mock)</span>
         </label>
+
+        <!-- Cross-Clinic LAB Audit Filters (shown only on cross_lab tab) -->
+        <div id="exec-cross-controls" class="flex items-center gap-2 hidden" style="flex-wrap:wrap;">
+          <button type="button" id="exec-btn-quick-med" class="btn btn-sm btn-outline" title="กรองเฉพาะผู้ป่วยที่มีนัดอายุรกรรม (Med) ร่วมกับคลินิกอื่น">เฉพาะ Med (อายุรกรรม)</button>
+          <select id="exec-cross-status" class="form-select" style="width:auto; padding:0.34rem 0.6rem; font-size:0.82rem;" title="กรองตามสถานะการลง LAB">
+            <option value="anomaly" selected>ผิดปกติทั้งหมด (ข้ามคลินิก + ไม่ผูก Slot)</option>
+            <option value="cross_clinic">เฉพาะลง LAB ข้ามคลินิก</option>
+            <option value="unlinked_lab">เฉพาะ LAB ไม่ผูก Slot (HI เดิม)</option>
+            <option value="matched">เฉพาะลง LAB ตรงคลินิก</option>
+            <option value="all">ทั้งหมดที่มี LAB</option>
+          </select>
+          <select id="exec-cross-source" class="form-select" style="width:auto; padding:0.34rem 0.6rem; font-size:0.82rem;" title="กรองตามช่องทางที่คีย์ LAB">
+            <option value="all" selected>ทุกช่องทาง</option>
+            <option value="hislot">เฉพาะ HiSlot-Web</option>
+            <option value="legacy">เฉพาะ HI เดิม</option>
+          </select>
+        </div>
       </div>
 
       <!-- Main Scrollable Report Body -->
@@ -126,13 +160,71 @@ export function openExecutiveReportModal(options = {}) {
   const elPicker = backdrop.querySelector('#exec-period-picker');
   const elTooltip = backdrop.querySelector('#exec-tooltip');
   const elMockWrap = backdrop.querySelector('#exec-mock-wrap');
+  const elDctWrap = backdrop.querySelector('#exec-dct-wrap');
+  const elScopeSeg = backdrop.querySelector('#exec-scope-seg');
+  const elCrossControls = backdrop.querySelector('#exec-cross-controls');
+  const elCrossStatus = backdrop.querySelector('#exec-cross-status');
+  const elCrossSource = backdrop.querySelector('#exec-cross-source');
+  const elBtnQuickMed = backdrop.querySelector('#exec-btn-quick-med');
+
+  function syncControlsForTab() {
+    const isCross = state.reportTab === 'cross_lab';
+    backdrop.querySelectorAll('#exec-report-tabs [data-rtab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.rtab === state.reportTab);
+    });
+    if (elDctWrap) elDctWrap.classList.toggle('hidden', isCross);
+    if (elScopeSeg) elScopeSeg.classList.toggle('hidden', isCross);
+    if (elMockWrap) elMockWrap.classList.toggle('hidden', isCross || !state.isAdmin);
+    if (elCrossControls) elCrossControls.classList.toggle('hidden', !isCross);
+    if (elBtnQuickMed) {
+      const medCode = state.crossData?.medClnCode || 'M0100';
+      const isMedActive = state.cln === medCode;
+      elBtnQuickMed.classList.toggle('btn-primary', isMedActive);
+      elBtnQuickMed.classList.toggle('btn-outline', !isMedActive);
+    }
+  }
+
+  backdrop.querySelectorAll('#exec-report-tabs [data-rtab]').forEach(btn => {
+    btn.onclick = () => {
+      if (state.reportTab === btn.dataset.rtab) return;
+      state.reportTab = btn.dataset.rtab;
+      state.crossWrongClnFilter = '';
+      syncControlsForTab();
+      loadReport();
+    };
+  });
+
+  if (elCrossStatus) {
+    elCrossStatus.onchange = () => {
+      state.crossStatus = elCrossStatus.value;
+      state.crossWrongClnFilter = '';
+      loadReport();
+    };
+  }
+  if (elCrossSource) {
+    elCrossSource.onchange = () => {
+      state.crossSource = elCrossSource.value;
+      state.crossWrongClnFilter = '';
+      loadReport();
+    };
+  }
+  if (elBtnQuickMed) {
+    elBtnQuickMed.onclick = () => {
+      const medCode = state.crossData?.medClnCode || 'M0100';
+      state.cln = state.cln === medCode ? 'ALL' : medCode;
+      state.crossWrongClnFilter = '';
+      syncComboDisplay();
+      syncControlsForTab();
+      loadReport();
+    };
+  }
 
   // If isAdmin wasn't explicitly passed, verify session so Admin sees Mock toggle automatically
   if (options.isAdmin === undefined) {
     api('/api/auth/me').then(me => {
       if (me?.user?.isAdmin) {
         state.isAdmin = true;
-        if (elMockWrap) elMockWrap.classList.remove('hidden');
+        syncControlsForTab();
       }
     }).catch(() => {});
   }
@@ -541,6 +633,51 @@ export function openExecutiveReportModal(options = {}) {
   }
 
   function exportReportCsv() {
+    if (state.reportTab === 'cross_lab') {
+      const cd = state.crossData;
+      if (!cd || !cd.cases?.length) {
+        showToast('ไม่มีข้อมูลสำหรับส่งออก CSV', 'warning');
+        return;
+      }
+      const rows = getFilteredCrossCases();
+      const statusTextMap = {
+        cross_clinic: 'ลง LAB ข้ามคลินิก',
+        unlinked_lab: 'LAB ไม่ผูก Slot (HI เดิม)',
+        matched: 'ลง LAB ตรงคลินิก',
+      };
+      const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['วันที่นัด', 'HN', 'ชื่อ-สกุล', 'คลินิกที่นัดวันนั้นทั้งหมด', 'รายการ LAB', 'คลินิกที่ลง LAB จริง', 'ผู้คีย์ LAB', 'ช่องทาง', 'สถานะ', 'สาเหตุ'];
+      const lines = [header.map(escCsv).join(',')];
+      for (const c of rows) {
+        const clnTxt = c.clinics.map(x => `${x.clinicName} (${x.futimeText}${x.isSlot ? ' Slot' : ''})`).join(' | ');
+        const labTxt = c.labs.map(l => `${l.name} (${l.futimeText})`).join(' | ');
+        const ownerTxt = c.labOwnerClinics.map(o => o.clinicName).join(', ') || 'ไม่ระบุ';
+        const recTxt = c.labRecorders.join(', ') || '-';
+        const srcTxt = c.hasHiSlotLab && c.hasLegacyLab ? 'HiSlot + HI เดิม' : (c.hasHiSlotLab ? 'HiSlot-Web' : 'HI เดิม');
+        lines.push([
+          formatThaiDate(c.fudate),
+          c.hn,
+          c.patientName,
+          clnTxt,
+          labTxt,
+          ownerTxt,
+          recTxt,
+          srcTxt,
+          statusTextMap[c.status] || c.status,
+          c.reason,
+        ].map(escCsv).join(','));
+      }
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `hislot-cross-clinic-lab-${cd.view === 'daily' ? cd.month : cd.year}-${cd.clnFilter}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`ส่งออกไฟล์ CSV (${rows.length} เคส) เรียบร้อย`, 'success');
+      return;
+    }
+
     const d = state.data;
     if (!d || !d.series?.length) return;
     const header = ['ช่วงเวลา', 'นัดแบบ Slot', 'นัดปกติ', 'จำนวนรวม', 'สัดส่วน Slot (%)', 'สัดส่วนปกติ (%)'];
@@ -940,7 +1077,301 @@ export function openExecutiveReportModal(options = {}) {
     });
   }
 
+  function getFilteredCrossCases() {
+    const cd = state.crossData;
+    if (!cd?.cases?.length) return [];
+    let list = cd.cases;
+    if (state.crossWrongClnFilter) {
+      list = list.filter(c => (c.labOwnerClnCodes || []).includes(state.crossWrongClnFilter));
+    }
+    const q = String(state.crossSearchQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(c => {
+        const hay = [
+          c.hn,
+          c.patientName,
+          c.reason,
+          ...(c.clinics || []).map(x => `${x.cln} ${x.clinicName}`),
+          ...(c.labs || []).map(l => `${l.cln} ${l.name} ${l.ownerClinicName} ${l.dctName}`),
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    return list;
+  }
+
+  function renderCrossLabReport() {
+    const cd = state.crossData;
+    if (!cd) return;
+    const t = cd.totals;
+    const clnLabel = cd.clnFilter === 'ALL'
+      ? 'ทุกคลินิก (ตรวจ Med และคลินิกที่ลง LAB ข้ามคลินิก)'
+      : (cd.clinics.find(c => c.cln === cd.clnFilter)?.clinic_name || cd.clnFilter);
+    elSub.innerHTML = `ตรวจนัด ≥ 2 คลินิก &amp; LAB ข้ามคลินิก • ${escapeHtml(cd.periodLabel)} • ${escapeHtml(clnLabel)}`;
+    syncControlsForTab();
+
+    const filteredCases = getFilteredCrossCases();
+    const wrongClnFilterName = state.crossWrongClnFilter
+      ? (cd.byWrongClinic.find(x => x.cln === state.crossWrongClnFilter)?.clinicName || state.crossWrongClnFilter)
+      : '';
+
+    const statusBadgeHtml = (st) => {
+      if (st === 'cross_clinic') return '<span class="badge badge-danger">ลง LAB ข้ามคลินิก</span>';
+      if (st === 'unlinked_lab') return '<span class="badge badge-warning">LAB ไม่ผูก Slot</span>';
+      return '<span class="badge badge-success">ตรงคลินิก</span>';
+    };
+
+    const ownerSourceHint = (src) => {
+      if (src === 'slot') return 'จาก Slot';
+      if (src === 'visit') return 'จาก Visit';
+      if (src === 'vn') return 'จาก VN';
+      return 'ไม่ระบุ';
+    };
+
+    elBody.innerHTML = `
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-4 mb-3">
+        <div class="exec-kpi-card">
+          <div class="exec-kpi-label">นัด ≥ 2 คลินิกวันเดียวกัน</div>
+          <div class="exec-kpi-val" style="color:var(--text-primary);">${formatNum(t.totalMultiClinicCases)}</div>
+          <div class="exec-kpi-sub">คู่ HN + วันนัด ที่มีนัดหลายคลินิก</div>
+        </div>
+        <div class="exec-kpi-card normal">
+          <div class="exec-kpi-label">กลุ่มที่มีรายการ LAB</div>
+          <div class="exec-kpi-val" style="color:#2563eb;">${formatNum(t.totalWithLabCases)}</div>
+          <div class="exec-kpi-sub">จากกลุ่มนัด ≥ 2 คลินิกทั้งหมด</div>
+        </div>
+        <div class="exec-kpi-card cross-danger">
+          <div class="exec-kpi-label">พบลง LAB ข้ามคลินิก</div>
+          <div class="flex items-baseline gap-2">
+            <div class="exec-kpi-val" style="color:#dc2626;">${formatNum(t.totalCrossClinicCases)}</div>
+            <span class="badge badge-danger" style="font-size:0.82rem;">${t.crossPct}%</span>
+          </div>
+          <div class="exec-kpi-sub">LAB ถูกผูก/สั่งในคลินิกอื่น</div>
+        </div>
+        <div class="exec-kpi-card cross-warn">
+          <div class="exec-kpi-label">LAB ไม่ผูก Slot (HI เดิม)</div>
+          <div class="exec-kpi-val" style="color:#d97706;">${formatNum(t.totalUnlinkedLabCases)}</div>
+          <div class="exec-kpi-sub">ตรงคลินิกแล้ว ${formatNum(t.totalMatchedCases)} เคส</div>
+        </div>
+      </div>
+
+      <!-- 2-Col Summary Breakdown: Wrong Clinics & Recorders -->
+      <div class="grid grid-2 mb-3" style="align-items:start;">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-header" style="gap:0.4rem; flex-wrap:wrap;">
+            <h4 class="card-title" style="margin:0;">คลินิกที่ลง LAB แทน / ข้ามคลินิก (${cd.byWrongClinic.length} คลินิก)</h4>
+            <span class="text-sm text-muted">คลิกเพื่อกรองรายเคส</span>
+          </div>
+          <div class="card-body" style="padding:0.65rem 0.9rem; max-height:220px; overflow:auto;">
+            ${cd.byWrongClinic.length ? cd.byWrongClinic.map(wc => {
+              const pct = t.totalCrossClinicCases > 0 ? Math.round((wc.caseCount / t.totalCrossClinicCases) * 100) : 0;
+              const isActive = state.crossWrongClnFilter === wc.cln;
+              return `
+                <div class="exec-clinic-row ${isActive ? 'is-picked' : ''}" data-pick-wrong-cln="${escapeHtml(wc.cln)}" style="cursor:pointer; padding:4px 6px; border-radius:6px; ${isActive ? 'background:#fef2f2; border:1px solid #fecaca;' : ''}">
+                  <div class="flex justify-between items-center text-sm" style="margin-bottom:3px; gap:0.4rem;">
+                    <strong>${escapeHtml(wc.clinicName)} <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(wc.cln)})</span></strong>
+                    <span class="font-mono" style="font-size:0.78rem; white-space:nowrap;">
+                      <strong style="color:#dc2626;">${formatNum(wc.caseCount)} เคส</strong>
+                      <span class="text-muted"> (${formatNum(wc.labCount)} LAB)</span>
+                    </span>
+                  </div>
+                  <div class="exec-ratio-track" style="height:7px; background:#fee2e2;">
+                    <div style="width:${pct}%; background:#ef4444; height:100%;"></div>
+                  </div>
+                </div>
+              `;
+            }).join('') : '<div class="text-muted text-sm">ไม่พบเคสลง LAB ข้ามคลินิกในช่วงเวลานี้</div>'}
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-header">
+            <h4 class="card-title" style="margin:0;">ผู้บันทึก LAB ข้ามคลินิก (${cd.byRecorder.length} รหัส)</h4>
+          </div>
+          <div class="card-body" style="padding:0; max-height:220px; overflow:auto;">
+            ${cd.byRecorder.length ? `
+              <table class="day-patients-table" style="font-size:0.82rem;">
+                <thead>
+                  <tr>
+                    <th>ผู้บันทึก (dct)</th>
+                    <th>คลินิกที่ลง</th>
+                    <th style="text-align:right;">เคส</th>
+                    <th style="text-align:right;">LAB</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${cd.byRecorder.slice(0, 30).map(r => `
+                    <tr>
+                      <td title="${escapeHtml(r.dctFullTitle || r.dct)}"><strong>${escapeHtml(r.dctName)}</strong> <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(r.dct)})</span></td>
+                      <td class="text-sm text-muted">${escapeHtml(r.clinics.join(', ') || '-')}</td>
+                      <td class="font-mono" style="text-align:right; color:#dc2626; font-weight:700;">${formatNum(r.caseCount)}</td>
+                      <td class="font-mono" style="text-align:right;">${formatNum(r.labCount)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            ` : '<div class="text-muted text-sm" style="padding:0.85rem;">ไม่พบผู้บันทึก LAB ข้ามคลินิก</div>'}
+          </div>
+        </div>
+      </div>
+
+      <!-- Patient Detail Table -->
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-header" style="gap:0.5rem; flex-wrap:wrap;">
+          <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+            <h4 class="card-title" style="margin:0;">รายการตรวจสอบรายเคส (${formatNum(filteredCases.length)} เคส${cd.totalFilteredCases > 500 ? ` / แสดงสูงสุด 500 จาก ${formatNum(cd.totalFilteredCases)}` : ''})</h4>
+            ${wrongClnFilterName ? `
+              <span class="tag-pill tag-rose" style="display:inline-flex; align-items:center; gap:0.3rem;">
+                คลินิกที่ลง LAB: ${escapeHtml(wrongClnFilterName)}
+                <button type="button" id="exec-clear-wrong-cln" style="border:none; background:none; color:inherit; cursor:pointer; font-weight:800; padding:0 2px;">&times;</button>
+              </span>
+            ` : ''}
+          </div>
+          <input id="exec-cross-search" class="form-control" style="width:240px; padding:0.28rem 0.6rem; font-size:0.82rem;" placeholder="ค้นหา HN / ชื่อ / LAB / ผู้คีย์..." value="${escapeHtml(state.crossSearchQuery)}">
+        </div>
+        <div class="card-body" style="padding:0; max-height:380px; overflow:auto;">
+          ${filteredCases.length ? `
+            <table class="day-patients-table" style="font-size:0.82rem;">
+              <thead>
+                <tr>
+                  <th class="col-fit">วันที่นัด</th>
+                  <th class="col-fit">HN / ชื่อ-สกุล</th>
+                  <th>คลินิกที่นัดวันนั้นทั้งหมด</th>
+                  <th>รายการ LAB</th>
+                  <th class="col-fit">คลินิกที่ลง LAB จริง</th>
+                  <th class="col-fit">ผู้คีย์</th>
+                  <th class="col-fit" style="text-align:center;">สถานะ</th>
+                  <th class="col-fit" style="text-align:center;">ใบนัด</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredCases.map(c => `
+                  <tr class="${c.status === 'cross_clinic' ? 'exec-cross-row-danger' : c.status === 'unlinked_lab' ? 'exec-cross-row-warn' : ''}">
+                    <td class="col-fit"><strong>${escapeHtml(formatThaiDate(c.fudate))}</strong></td>
+                    <td class="col-fit">
+                      <div><strong class="font-mono">${escapeHtml(c.hn)}</strong></div>
+                      <div class="text-sm text-muted" style="max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(c.patientName)}">${escapeHtml(c.patientName)}</div>
+                    </td>
+                    <td>
+                      <div class="flex gap-1" style="flex-wrap:wrap;">
+                        ${c.clinics.map(cl => `
+                          <span class="tag-pill ${cl.isSlot ? 'tag-emerald' : 'tag-slate'}" style="font-size:0.74rem; padding:0.12rem 0.45rem;" title="${escapeHtml(cl.cln)} (${cl.isSlot ? 'Slot' : 'ปกติ'})">
+                            ${escapeHtml(cl.clinicName)} <span class="font-mono">${escapeHtml(cl.futimeText)}</span>
+                          </span>
+                        `).join('')}
+                      </div>
+                    </td>
+                    <td>
+                      <div style="display:flex; flex-direction:column; gap:2px;">
+                        ${c.labs.slice(0, 4).map(l => `
+                          <div class="text-sm" style="white-space:nowrap;">
+                            <span class="font-mono text-muted">${escapeHtml(l.futimeText)}</span>
+                            <span>${escapeHtml(l.name)}</span>
+                            <span class="badge ${l.isHiSlot ? 'badge-primary' : 'badge-neutral'}" style="font-size:0.66rem; padding:0.04rem 0.3rem;">${l.isHiSlot ? 'HiSlot' : 'HI'}</span>
+                          </div>
+                        `).join('')}
+                        ${c.labs.length > 4 ? `<span class="text-sm text-muted">+ อีก ${c.labs.length - 4} รายการ</span>` : ''}
+                      </div>
+                    </td>
+                    <td class="col-fit">
+                      ${c.labOwnerClinics.length ? c.labOwnerClinics.map(o => {
+                        const firstSrc = c.labs.find(l => l.ownerCln === o.cln)?.ownerSource || '';
+                        return `<div><strong style="color:${c.status === 'cross_clinic' ? '#dc2626' : '#0f172a'};">${escapeHtml(o.clinicName)}</strong> <span class="text-muted" style="font-size:0.72rem;">(${ownerSourceHint(firstSrc)})</span></div>`;
+                      }).join('') : '<span class="text-muted">ไม่ระบุคลินิก</span>'}
+                    </td>
+                    <td class="col-fit text-sm">${escapeHtml(c.labRecorders.join(', ') || '-')}</td>
+                    <td class="col-fit" style="text-align:center;" title="${escapeHtml(c.reason)}">
+                      ${statusBadgeHtml(c.status)}
+                      <div class="text-muted" style="font-size:0.7rem; max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px;">${escapeHtml(c.reason)}</div>
+                    </td>
+                    <td class="col-fit" style="text-align:center;">
+                      ${c.primaryOappId ? `
+                        <button type="button" class="btn-icon-print" data-cross-print="${c.primaryOappId}" title="ดู / พิมพ์ใบนัด A5 PDF">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                            <rect x="6" y="14" width="12" height="8"></rect>
+                          </svg>
+                        </button>
+                      ` : '-'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          ` : '<div class="text-muted text-sm" style="padding:1.5rem; text-align:center;">ไม่พบรายการที่ตรงตามเงื่อนไข</div>'}
+        </div>
+      </div>
+    `;
+
+    elBody.querySelectorAll('[data-pick-wrong-cln]').forEach(el => {
+      el.onclick = () => {
+        const picked = el.dataset.pickWrongCln;
+        state.crossWrongClnFilter = state.crossWrongClnFilter === picked ? '' : picked;
+        renderCrossLabReport();
+      };
+    });
+    const clearWrongBtn = elBody.querySelector('#exec-clear-wrong-cln');
+    if (clearWrongBtn) {
+      clearWrongBtn.onclick = () => {
+        state.crossWrongClnFilter = '';
+        renderCrossLabReport();
+      };
+    }
+    const searchEl = elBody.querySelector('#exec-cross-search');
+    if (searchEl) {
+      searchEl.oninput = () => {
+        const pos = searchEl.selectionStart;
+        state.crossSearchQuery = searchEl.value;
+        renderCrossLabReport();
+        const nextInput = elBody.querySelector('#exec-cross-search');
+        if (nextInput) {
+          nextInput.focus();
+          if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+        }
+      };
+    }
+    elBody.querySelectorAll('[data-cross-print]').forEach(btn => {
+      btn.onclick = () => openA5PrintModal(Number(btn.dataset.crossPrint), false);
+    });
+  }
+
   async function loadReport(forceRefresh = false) {
+    if (state.reportTab === 'cross_lab') {
+      elBody.innerHTML = '<div class="text-muted" style="padding:2.5rem; text-align:center;">กำลังตรวจสอบรายการนัด ≥ 2 คลินิก และรายการ LAB จาก HIS...</div>';
+      const qs = new URLSearchParams({
+        view: state.view,
+        cln: state.cln,
+        status: state.crossStatus,
+        source: state.crossSource,
+      });
+      if (state.view === 'daily') qs.set('month', state.month);
+      else qs.set('year', String(state.year));
+      if (forceRefresh) qs.set('refresh', '1');
+
+      try {
+        const data = await api(`/api/dashboard/cross-clinic-lab-report?${qs.toString()}`);
+        state.crossData = data;
+        if (!clinicItems.length && data.clinics?.length) {
+          const matched = data.clinics.find(c => c.cln === state.cln || c.oapp_cln_code === state.cln);
+          if (matched) state.cln = matched.cln;
+          clinicItems = data.clinics.map(c => ({
+            value: c.cln,
+            label: `${c.cln} - ${c.clinic_name}`,
+            code: c.cln,
+            searchText: `${c.cln} ${c.oapp_cln_code || ''} ${c.clinic_name}`.toLowerCase(),
+          }));
+        }
+        syncComboDisplay();
+        renderCrossLabReport();
+      } catch (err) {
+        elBody.innerHTML = `<div class="alert alert-danger">โหลดรายงานตรวจสอบไม่สำเร็จ: ${escapeHtml(err.message)}</div>`;
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
     elBody.innerHTML = '<div class="text-muted" style="padding:2.5rem; text-align:center;">กำลังประมวลผลข้อมูลรายงานจาก HIS...</div>';
     const qs = new URLSearchParams({
       view: state.view,
@@ -999,6 +1430,7 @@ export function openExecutiveReportModal(options = {}) {
     }
   }
 
+  syncControlsForTab();
   renderPeriodControls();
   loadReport();
 }

@@ -189,34 +189,56 @@ export default async function dashboardRoutes(fastify) {
     }
 
     // Fetch attached LAB (7xxx), XRAY (8xxx), PRCD (2xxx) orders for these HNs on requestedDate
+    // Include slot_setup.cln and ovst.cln so we can distinguish own-clinic LAB vs other-clinic LAB
     const hns = [...new Set(clinicOapps.map(r => r.hn).filter(Boolean))];
-    const subOrdersByHn = new Map();
+    const subRowsByHn = new Map();
+    const extraClnNameMap = new Map(clinics.map(c => [c.cln, c.clinic_name]));
+    const canonicalizeDashCln = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const matched = oappCodeToClinic.get(s);
+      if (matched) return matched.cln;
+      if (s.length === 1 && /^[0-9]$/.test(s)) return `${s}0100`;
+      return s;
+    };
+
     if (hns.length > 0) {
       const subRows = await query(
-        `SELECT hn, cln, futime, dscrptn
-         FROM oapp
-         WHERE fudate = ?
-           AND hn IN (${hns.map(() => '?').join(',')})
-           AND LENGTH(cln) >= 2
-           AND LEFT(cln, 1) IN ('7','8','2')`,
+        `SELECT o.hn, o.vn, o.cln, o.futime, o.dscrptn, o.slot_id,
+                ss.cln AS slot_cln,
+                ov.cln AS visit_cln
+         FROM oapp o
+         LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+         LEFT JOIN ovst ov ON ov.vn = o.vn AND o.vn > 0
+         WHERE o.fudate = ?
+           AND o.hn IN (${hns.map(() => '?').join(',')})
+           AND LENGTH(o.cln) >= 2
+           AND LEFT(o.cln, 1) IN ('7','8','2')`,
         [requestedDate, ...hns]
       );
+
+      const unresolvedOwnerClns = new Set();
       for (const sr of subRows) {
-        if (!subOrdersByHn.has(sr.hn)) {
-          subOrdersByHn.set(sr.hn, { labs: [], xrays: [], prcds: [], labTime: '', xrayTime: '' });
-        }
-        const entry = subOrdersByHn.get(sr.hn);
-        const prefix = String(sr.cln).charAt(0);
-        const label = sr.dscrptn ? sr.dscrptn.trim() : sr.cln;
-        const tStr = intToTimeStr(sr.futime);
-        if (prefix === '7') {
-          entry.labs.push(label);
-          if (!entry.labTime && tStr) entry.labTime = tStr;
-        } else if (prefix === '8') {
-          entry.xrays.push(label);
-          if (!entry.xrayTime && tStr) entry.xrayTime = tStr;
-        } else if (prefix === '2') {
-          entry.prcds.push(label);
+        const sc = canonicalizeDashCln(sr.slot_cln);
+        const vc = canonicalizeDashCln(sr.visit_cln);
+        if (sc && !extraClnNameMap.has(sc)) unresolvedOwnerClns.add(sc);
+        if (vc && !extraClnNameMap.has(vc)) unresolvedOwnerClns.add(vc);
+        if (!subRowsByHn.has(sr.hn)) subRowsByHn.set(sr.hn, []);
+        subRowsByHn.get(sr.hn).push({
+          ...sr,
+          canonSlotCln: sc,
+          canonVisitCln: vc,
+        });
+      }
+      if (unresolvedOwnerClns.size > 0) {
+        const nmRows = await query(
+          `SELECT cln, TRIM(dspname) AS dspname, TRIM(namecln) AS namecln
+           FROM cln WHERE BINARY cln IN (${[...unresolvedOwnerClns].map(() => '?').join(',')})`,
+          [...unresolvedOwnerClns]
+        );
+        for (const nr of nmRows) {
+          const code = String(nr.cln || '').trim();
+          if (code) extraClnNameMap.set(code, nr.dspname || nr.namecln || code);
         }
       }
     }
@@ -269,7 +291,53 @@ export default async function dashboardRoutes(fastify) {
         }
       }
 
-      const sub = subOrdersByHn.get(row.hn) || { labs: [], xrays: [], prcds: [], labTime: '', xrayTime: '' };
+      const rawSubs = subRowsByHn.get(row.hn) || [];
+      const labs = [];
+      const ownLabs = [];
+      const unlinkedLabs = [];
+      const otherLabMap = new Map(); // cln -> { cln, clinicName, count, time, items: [] }
+      const xrays = [];
+      const prcds = [];
+      let labTime = '';
+      let ownLabTime = '';
+      let xrayTime = '';
+
+      for (const sr of rawSubs) {
+        const prefix = String(sr.cln).charAt(0);
+        const label = sr.dscrptn ? sr.dscrptn.trim() : sr.cln;
+        const tStr = intToTimeStr(sr.futime);
+        if (prefix === '7') {
+          labs.push(label);
+          if (!labTime && tStr) labTime = tStr;
+          const ownerCln = sr.canonSlotCln || sr.canonVisitCln || '';
+          if (ownerCln === canonCln) {
+            ownLabs.push(label);
+            if (!ownLabTime && tStr) ownLabTime = tStr;
+          } else if (ownerCln) {
+            if (!otherLabMap.has(ownerCln)) {
+              otherLabMap.set(ownerCln, {
+                cln: ownerCln,
+                clinicName: extraClnNameMap.get(ownerCln) || ownerCln,
+                count: 0,
+                time: tStr || '',
+                items: [],
+              });
+            }
+            const oEntry = otherLabMap.get(ownerCln);
+            oEntry.count += 1;
+            if (!oEntry.time && tStr) oEntry.time = tStr;
+            oEntry.items.push(label);
+          } else {
+            unlinkedLabs.push(label);
+          }
+        } else if (prefix === '8') {
+          xrays.push(label);
+          if (!xrayTime && tStr) xrayTime = tStr;
+        } else if (prefix === '2') {
+          prcds.push(label);
+        }
+      }
+      const otherClinicLabs = [...otherLabMap.values()];
       const patientName = `${row.pname || ''}${row.fname || ''} ${row.lname || ''}`.trim();
 
       return {
@@ -291,11 +359,15 @@ export default async function dashboardRoutes(fastify) {
         slotLabel: matchedSlot ? matchedSlot.slot_label : (intToTimeStr(row.futime) || 'นอก Slot'),
         fuok: Number(row.fuok || 0),
         dscrptn: row.dscrptn || '',
-        labs: sub.labs,
-        labTime: sub.labTime,
-        xrays: sub.xrays,
-        xrayTime: sub.xrayTime,
-        prcds: sub.prcds,
+        labs,
+        labTime,
+        ownLabs,
+        ownLabTime,
+        otherClinicLabs,
+        unlinkedLabs,
+        xrays,
+        xrayTime,
+        prcds,
       };
     });
 
@@ -958,5 +1030,428 @@ export default async function dashboardRoutes(fastify) {
 
     execReportCache.set(cacheKey, { expiresAt: Date.now() + 120_000, payload });
     return payload;
+  });
+
+  // Cross-Clinic LAB Audit Report:
+  // Detect patients who have >= 2 distinct clinic appointments on the same fudate
+  // and check whether LAB (7xxx) orders were recorded under another clinic / unlinked from Slot.
+  fastify.get('/api/dashboard/cross-clinic-lab-report', async (request) => {
+    await optionalAuth(request);
+
+    const view = String(request.query?.view || 'daily').trim() === 'monthly' ? 'monthly' : 'daily';
+    const clnFilter = String(request.query?.cln || 'ALL').trim() || 'ALL';
+    const statusFilter = String(request.query?.status || 'anomaly').trim(); // 'anomaly' | 'cross_clinic' | 'unlinked_lab' | 'matched' | 'all'
+    const sourceFilter = String(request.query?.source || 'all').trim(); // 'all' | 'hislot' | 'legacy'
+    const now = new Date();
+    const defaultYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const monthParam = /^\d{4}-\d{2}$/.test(String(request.query?.month || ''))
+      ? String(request.query.month)
+      : defaultYm;
+    const yearParam = /^\d{4}$/.test(String(request.query?.year || ''))
+      ? Number(request.query.year)
+      : Number(monthParam.slice(0, 4));
+
+    let startDate = '';
+    let endDate = '';
+    let periodLabel = '';
+    let adYear = yearParam;
+    if (view === 'daily') {
+      const [y, m] = monthParam.split('-').map(Number);
+      adYear = y;
+      const daysInMonth = new Date(y, m, 0).getDate();
+      startDate = `${y}-${String(m).padStart(2, '0')}-01`;
+      endDate = `${y}-${String(m).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+      periodLabel = `${THAI_MONTHS_FULL[m - 1]} พ.ศ. ${y + 543}`;
+    } else {
+      adYear = yearParam;
+      startDate = `${adYear}-01-01`;
+      endDate = `${adYear}-12-31`;
+      periodLabel = `ปี พ.ศ. ${adYear + 543} (ม.ค. - ธ.ค.)`;
+    }
+
+    const clinics = await query(
+      'SELECT cln, oapp_cln_code, clinic_name, sort_order FROM slot_clinic WHERE is_active = 1 ORDER BY sort_order ASC, cln ASC'
+    );
+    const oappCodeToClinic = new Map();
+    const clinicNameMap = new Map();
+    for (const c of clinics) {
+      clinicNameMap.set(c.cln, c.clinic_name);
+      for (const code of getOappMatchCodesForClinic(c.cln)) {
+        oappCodeToClinic.set(code, c);
+      }
+    }
+
+    const canonicalizeCln = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const matched = oappCodeToClinic.get(s);
+      if (matched) return matched.cln;
+      if (s.length === 1 && /^[0-9]$/.test(s)) return `${s}0100`;
+      return s;
+    };
+
+    const matchedTarget = clnFilter !== 'ALL'
+      ? clinics.find(c => c.cln === clnFilter || c.oapp_cln_code === clnFilter)
+      : null;
+    const canonTargetCln = clnFilter === 'ALL' ? 'ALL' : (matchedTarget ? matchedTarget.cln : canonicalizeCln(clnFilter));
+
+    // Fetch all clinic appointments + LAB (7xxx) rows for (hn, fudate) pairs that have >= 2 distinct clinics
+    const rawRows = await query(
+      `SELECT o.id, o.vn, o.hn,
+              DATE_FORMAT(o.fudate, '%Y-%m-%d') AS fudate,
+              o.futime, o.cln, o.dct, o.dscrptn, o.fuok,
+              o.slot_id, o.comname, o.appoint_by,
+              ss.cln AS slot_cln,
+              ov.cln AS visit_cln
+       FROM oapp o
+       INNER JOIN (
+         SELECT hn, fudate
+         FROM oapp
+         WHERE fudate BETWEEN ? AND ?
+           AND NOT (LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2'))
+         GROUP BY hn, fudate
+         HAVING COUNT(DISTINCT cln) >= 2
+       ) mc ON mc.hn = o.hn AND mc.fudate = o.fudate
+       LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+       LEFT JOIN ovst ov ON ov.vn = o.vn AND o.vn > 0
+       WHERE o.fudate BETWEEN ? AND ?
+         AND (
+           NOT (LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2'))
+           OR (LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) = '7')
+         )
+       ORDER BY o.fudate DESC, o.hn ASC, o.futime ASC, o.id ASC`,
+      [startDate, endDate, startDate, endDate]
+    );
+
+    // Collect unresolved clinic codes, HNs, and dct codes for batch resolution
+    const unknownClnCodes = new Set();
+    const hnSet = new Set();
+    const dctSet = new Set();
+    for (const r of rawRows) {
+      if (r.hn) hnSet.add(r.hn);
+      const d = String(r.dct || '').trim();
+      if (d) dctSet.add(d);
+      const rawCln = String(r.cln || '').trim();
+      const isLab = rawCln.length >= 2 && rawCln.startsWith('7');
+      if (!isLab) {
+        const c = canonicalizeCln(rawCln);
+        if (c && !clinicNameMap.has(c)) unknownClnCodes.add(c);
+      }
+      const sc = canonicalizeCln(r.slot_cln);
+      if (sc && !clinicNameMap.has(sc)) unknownClnCodes.add(sc);
+      const vc = canonicalizeCln(r.visit_cln);
+      if (vc && !clinicNameMap.has(vc)) unknownClnCodes.add(vc);
+    }
+
+    const [clnNameRows, ptRows, dctMap] = await Promise.all([
+      unknownClnCodes.size > 0
+        ? query(
+            `SELECT cln, TRIM(dspname) AS dspname, TRIM(namecln) AS namecln
+             FROM cln WHERE BINARY cln IN (${[...unknownClnCodes].map(() => '?').join(',')})`,
+            [...unknownClnCodes]
+          )
+        : Promise.resolve([]),
+      hnSet.size > 0
+        ? query(
+            `SELECT hn, pname, fname, lname FROM pt WHERE hn IN (${[...hnSet].map(() => '?').join(',')})`,
+            [...hnSet]
+          )
+        : Promise.resolve([]),
+      resolveDctNameMap([...dctSet]),
+    ]);
+
+    for (const r of clnNameRows) {
+      const code = String(r.cln || '').trim();
+      const nm = r.dspname || r.namecln || code;
+      if (code) clinicNameMap.set(code, nm);
+    }
+    const ptNameMap = new Map(
+      ptRows.map(p => [Number(p.hn), `${p.pname || ''}${p.fname || ''} ${p.lname || ''}`.trim()])
+    );
+    const getClinicName = (code) => {
+      if (!code) return 'ไม่ระบุคลินิก';
+      return clinicNameMap.get(code) || code;
+    };
+
+    // Group rows by (hn, fudate)
+    const pairMap = new Map();
+    for (const r of rawRows) {
+      const key = `${r.hn}|${r.fudate}`;
+      if (!pairMap.has(key)) {
+        pairMap.set(key, { hn: Number(r.hn), fudate: r.fudate, clinicAppts: [], labRows: [] });
+      }
+      const grp = pairMap.get(key);
+      const rawCln = String(r.cln || '').trim();
+      const isLab = rawCln.length >= 2 && rawCln.startsWith('7');
+      if (isLab) {
+        grp.labRows.push(r);
+      } else {
+        grp.clinicAppts.push({
+          id: r.id,
+          vn: Number(r.vn || 0),
+          cln: canonicalizeCln(rawCln),
+          rawCln,
+          clinicName: getClinicName(canonicalizeCln(rawCln)),
+          futime: Number(r.futime || 0),
+          futimeText: intToTimeStr(r.futime) || '-',
+          slot_id: r.slot_id ? Number(r.slot_id) : null,
+          dct: String(r.dct || '').trim(),
+          comname: String(r.comname || '').trim(),
+          fuok: Number(r.fuok || 0),
+        });
+      }
+    }
+
+    // Detect Med clinic code if present (for smart default cross-clinic detection when targetCln === 'ALL')
+    const medClnObj = clinics.find(c => c.cln === 'M0100' || /อายุรกรรม|med/i.test(c.clinic_name || ''));
+    const medClnCode = medClnObj ? medClnObj.cln : 'M0100';
+
+    let totalMultiClinicCases = 0;
+    let totalWithLabCases = 0;
+    let totalCrossClinicCases = 0;
+    let totalUnlinkedLabCases = 0;
+    let totalMatchedCases = 0;
+
+    const wrongClinicAcc = new Map(); // cln -> { cln, clinicName, caseCount, labCount }
+    const recorderAcc = new Map(); // dct -> { dct, dctName, caseCount, labCount, clinics: Set }
+    const allEvaluatedCases = [];
+
+    for (const grp of pairMap.values()) {
+      // Ensure truly >= 2 distinct canonical clinics
+      const distinctClinicCodes = [...new Set(grp.clinicAppts.map(a => a.cln).filter(Boolean))];
+      if (distinctClinicCodes.length < 2) continue;
+
+      // Filter by target clinic if specified
+      if (canonTargetCln !== 'ALL' && !distinctClinicCodes.includes(canonTargetCln)) continue;
+
+      totalMultiClinicCases++;
+      if (!grp.labRows.length) continue;
+      totalWithLabCases++;
+
+      // Map vn -> distinct clinic codes on this same (hn, fudate)
+      const vnToClinics = new Map();
+      for (const ca of grp.clinicAppts) {
+        if (!ca.vn) continue;
+        if (!vnToClinics.has(ca.vn)) vnToClinics.set(ca.vn, new Set());
+        vnToClinics.get(ca.vn).add(ca.cln);
+      }
+
+      // Resolve each LAB row's actual owner clinic & source
+      const resolvedLabs = grp.labRows.map(lr => {
+        const slotCln = canonicalizeCln(lr.slot_cln);
+        const visitCln = canonicalizeCln(lr.visit_cln);
+        const lrVn = Number(lr.vn || 0);
+        const vnSet = lrVn ? vnToClinics.get(lrVn) : null;
+        const vnUniqueCln = vnSet && vnSet.size === 1 ? [...vnSet][0] : '';
+
+        let ownerCln = '';
+        let ownerSource = 'unknown';
+        if (slotCln) {
+          ownerCln = slotCln;
+          ownerSource = 'slot';
+        } else if (visitCln) {
+          ownerCln = visitCln;
+          ownerSource = 'visit';
+        } else if (vnUniqueCln) {
+          ownerCln = vnUniqueCln;
+          ownerSource = 'vn';
+        }
+
+        const isHiSlot = String(lr.comname || '').trim() === 'HiSlot-Web';
+        const dctCode = String(lr.dct || '').trim();
+        const dctInfo = dctMap.get(dctCode);
+        return {
+          id: lr.id,
+          cln: String(lr.cln || '').trim(),
+          name: String(lr.dscrptn || lr.cln || '').trim(),
+          futimeText: intToTimeStr(lr.futime) || '-',
+          slot_id: lr.slot_id ? Number(lr.slot_id) : null,
+          slotCln,
+          visitCln,
+          ownerCln,
+          ownerClinicName: getClinicName(ownerCln),
+          ownerSource,
+          isHiSlot,
+          sourceLabel: isHiSlot ? 'HiSlot-Web' : (String(lr.comname || '').trim() || 'HI เดิม'),
+          dct: dctCode,
+          dctName: dctInfo ? dctInfo.short : (dctCode || '-'),
+          dctFullTitle: dctInfo ? dctInfo.full : (dctCode || '-'),
+        };
+      });
+
+      // Apply source filter (hislot vs legacy) on case level
+      const hasHiSlotLab = resolvedLabs.some(l => l.isHiSlot);
+      const hasLegacyLab = resolvedLabs.some(l => !l.isHiSlot);
+      if (sourceFilter === 'hislot' && !hasHiSlotLab) continue;
+      if (sourceFilter === 'legacy' && !hasLegacyLab) continue;
+
+      // Classify case status
+      let status = 'matched';
+      let reason = 'ลง LAB ตรงคลินิก';
+      const flaggedOwnerClinics = new Set();
+
+      if (canonTargetCln !== 'ALL') {
+        const crossLabs = resolvedLabs.filter(l => l.ownerCln && l.ownerCln !== canonTargetCln);
+        const unlinkedLabs = resolvedLabs.filter(l => !l.slot_id || !l.ownerCln);
+        if (crossLabs.length > 0) {
+          status = 'cross_clinic';
+          crossLabs.forEach(l => flaggedOwnerClinics.add(l.ownerCln));
+          const wrongNames = [...flaggedOwnerClinics].map(getClinicName).join(', ');
+          reason = `มีนัด ${getClinicName(canonTargetCln)} แต่ LAB ลงที่ ${wrongNames}`;
+        } else if (unlinkedLabs.length > 0) {
+          status = 'unlinked_lab';
+          reason = 'มี LAB ที่ไม่ได้ผูก Slot (ลงจาก HI เดิม)';
+        }
+      } else {
+        const slotVisitMismatch = resolvedLabs.filter(l => l.slotCln && l.visitCln && l.slotCln !== l.visitCln);
+        const hasMedAppt = distinctClinicCodes.includes(medClnCode);
+        const medCrossLabs = hasMedAppt
+          ? resolvedLabs.filter(l => l.ownerCln && l.ownerCln !== medClnCode)
+          : [];
+        const distinctOwners = [...new Set(resolvedLabs.map(l => l.ownerCln).filter(Boolean))];
+        const unlinkedLabs = resolvedLabs.filter(l => !l.slot_id);
+
+        if (medCrossLabs.length > 0) {
+          status = 'cross_clinic';
+          medCrossLabs.forEach(l => flaggedOwnerClinics.add(l.ownerCln));
+          const wrongNames = [...flaggedOwnerClinics].map(getClinicName).join(', ');
+          reason = `มีนัด ${getClinicName(medClnCode)} แต่ LAB ลงที่ ${wrongNames}`;
+        } else if (slotVisitMismatch.length > 0) {
+          status = 'cross_clinic';
+          slotVisitMismatch.forEach(l => flaggedOwnerClinics.add(l.slotCln));
+          reason = `Visit (${getClinicName(slotVisitMismatch[0].visitCln)}) ไม่ตรงกับ Slot (${getClinicName(slotVisitMismatch[0].slotCln)})`;
+        } else if (distinctOwners.length >= 2) {
+          status = 'cross_clinic';
+          distinctOwners.forEach(c => flaggedOwnerClinics.add(c));
+          reason = `ลง LAB แยกหลายคลินิกในวันเดียว (${distinctOwners.map(getClinicName).join(', ')})`;
+        } else if (unlinkedLabs.length > 0) {
+          status = 'unlinked_lab';
+          reason = 'มี LAB ที่ไม่ได้ผูก Slot (ลงจาก HI เดิม)';
+        }
+      }
+
+      if (status === 'cross_clinic') {
+        totalCrossClinicCases++;
+        for (const clnCode of flaggedOwnerClinics) {
+          if (!wrongClinicAcc.has(clnCode)) {
+            wrongClinicAcc.set(clnCode, { cln: clnCode, clinicName: getClinicName(clnCode), caseCount: 0, labCount: 0 });
+          }
+          const wc = wrongClinicAcc.get(clnCode);
+          wc.caseCount += 1;
+          wc.labCount += resolvedLabs.filter(l => l.ownerCln === clnCode).length;
+        }
+        const seenDctInCase = new Set();
+        for (const l of resolvedLabs) {
+          if (!flaggedOwnerClinics.has(l.ownerCln)) continue;
+          const dk = l.dct || 'NONE';
+          if (!recorderAcc.has(dk)) {
+            recorderAcc.set(dk, { dct: dk, dctName: l.dctName, dctFullTitle: l.dctFullTitle, caseCount: 0, labCount: 0, clinics: new Set() });
+          }
+          const ra = recorderAcc.get(dk);
+          if (!seenDctInCase.has(dk)) {
+            ra.caseCount += 1;
+            seenDctInCase.add(dk);
+          }
+          ra.labCount += 1;
+          if (l.ownerCln) ra.clinics.add(l.ownerClinicName);
+        }
+      } else if (status === 'unlinked_lab') {
+        totalUnlinkedLabCases++;
+      } else {
+        totalMatchedCases++;
+      }
+
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'anomaly' && (status === 'cross_clinic' || status === 'unlinked_lab')) ||
+        statusFilter === status;
+
+      if (!matchesStatus) continue;
+
+      // Primary appointment ID for quick A5 slip preview (prefer targetCln or Med or first slot appt)
+      const primaryAppt =
+        (canonTargetCln !== 'ALL' ? grp.clinicAppts.find(a => a.cln === canonTargetCln) : null) ||
+        grp.clinicAppts.find(a => a.cln === medClnCode) ||
+        grp.clinicAppts.find(a => a.slot_id) ||
+        grp.clinicAppts[0];
+
+      const labOwnerClinics = [...new Set(resolvedLabs.map(l => l.ownerCln).filter(Boolean))];
+      const labRecorders = [...new Set(resolvedLabs.map(l => l.dctName).filter(Boolean))];
+
+      allEvaluatedCases.push({
+        hn: grp.hn,
+        patientName: ptNameMap.get(grp.hn) || `HN ${grp.hn}`,
+        fudate: grp.fudate,
+        status,
+        reason,
+        primaryOappId: primaryAppt?.id || null,
+        clinics: grp.clinicAppts.map(a => ({
+          id: a.id,
+          cln: a.cln,
+          clinicName: a.clinicName,
+          futimeText: a.futimeText,
+          isSlot: Boolean(a.slot_id),
+        })),
+        labs: resolvedLabs.map(l => ({
+          id: l.id,
+          cln: l.cln,
+          name: l.name,
+          futimeText: l.futimeText,
+          ownerCln: l.ownerCln,
+          ownerClinicName: l.ownerClinicName,
+          ownerSource: l.ownerSource,
+          isHiSlot: l.isHiSlot,
+          sourceLabel: l.sourceLabel,
+          dct: l.dct,
+          dctName: l.dctName,
+        })),
+        labOwnerClinics: labOwnerClinics.map(c => ({ cln: c, clinicName: getClinicName(c) })),
+        labOwnerClnCodes: labOwnerClinics,
+        labRecorders,
+        hasHiSlotLab,
+        hasLegacyLab,
+      });
+    }
+
+    const byWrongClinic = [...wrongClinicAcc.values()].sort((a, b) => b.caseCount - a.caseCount);
+    const byRecorder = [...recorderAcc.values()]
+      .map(r => ({
+        dct: r.dct,
+        dctName: r.dctName,
+        dctFullTitle: r.dctFullTitle,
+        caseCount: r.caseCount,
+        labCount: r.labCount,
+        clinics: [...r.clinics],
+      }))
+      .sort((a, b) => b.caseCount - a.caseCount);
+
+    const crossPct = totalWithLabCases > 0
+      ? Number(((totalCrossClinicCases / totalWithLabCases) * 100).toFixed(1))
+      : 0;
+
+    return {
+      view,
+      month: monthParam,
+      year: adYear,
+      beYear: adYear + 543,
+      periodLabel,
+      clnFilter: canonTargetCln,
+      statusFilter,
+      sourceFilter,
+      medClnCode,
+      clinics,
+      totals: {
+        totalMultiClinicCases,
+        totalWithLabCases,
+        totalCrossClinicCases,
+        totalUnlinkedLabCases,
+        totalMatchedCases,
+        crossPct,
+      },
+      byWrongClinic,
+      byRecorder,
+      totalFilteredCases: allEvaluatedCases.length,
+      cases: allEvaluatedCases.slice(0, 500),
+    };
   });
 }

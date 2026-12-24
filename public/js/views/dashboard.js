@@ -331,7 +331,23 @@ export async function renderDashboardView(container, appCtx) {
           formatter: c => {
             const d = c.getRow().getData();
             const parts = [];
-            if (d.labs?.length) parts.push(`<span class="badge badge-warning">LAB ${escapeHtml(d.labTime || '')} (${d.labs.length})</span>`);
+            if (d.ownLabs?.length) {
+              const tip = `LAB แนบคลินิกนี้ (${d.ownLabs.length}): ${d.ownLabs.join(', ')}`;
+              parts.push(`<span class="badge badge-warning" title="${escapeHtml(tip)}">LAB ${escapeHtml(d.ownLabTime || d.labTime || '')} (${d.ownLabs.length})</span>`);
+            }
+            if (d.otherClinicLabs?.length) {
+              for (const oc of d.otherClinicLabs) {
+                const tip = `LAB แนบอยู่กับคลินิกอื่น (${oc.clinicName}): ${(oc.items || []).join(', ')}`;
+                parts.push(`<span class="badge badge-danger" title="${escapeHtml(tip)}">LAB จาก ${escapeHtml(oc.clinicName)} (${oc.count})</span>`);
+              }
+            }
+            if (d.unlinkedLabs?.length) {
+              const tip = `LAB จาก HI เดิม (ไม่ผูก Slot): ${d.unlinkedLabs.join(', ')}`;
+              parts.push(`<span class="badge badge-neutral" title="${escapeHtml(tip)}">LAB HI (${d.unlinkedLabs.length})</span>`);
+            }
+            if (!d.ownLabs?.length && !d.otherClinicLabs?.length && !d.unlinkedLabs?.length && d.labs?.length) {
+              parts.push(`<span class="badge badge-warning">LAB ${escapeHtml(d.labTime || '')} (${d.labs.length})</span>`);
+            }
             if (d.xrays?.length) parts.push(`<span class="badge badge-indigo">XRAY ${escapeHtml(d.xrayTime || '')} (${d.xrays.length})</span>`);
             if (d.prcds?.length) parts.push(`<span class="badge badge-violet">หัตถการ (${d.prcds.length})</span>`);
             return parts.length ? parts.join(' ') : '<span class="text-muted">-</span>';

@@ -2569,7 +2569,22 @@ export async function mountBookingWidget(container, options = {}) {
             const isPastDay = isPastAppointmentDate(p.fudate || state.selectedDate);
             const isSlotRow = Boolean(p.slot_id && Number(p.slot_id) > 0);
             const badges = [];
-            if (p.labCount) badges.push(`<span class="badge badge-warning">LAB ${p.labCount}</span>`);
+            const hasSplitLab = p.ownLabCount !== undefined || p.otherClinicLabs !== undefined || p.unlinkedLabCount !== undefined;
+            if (hasSplitLab) {
+              if (p.ownLabCount) {
+                badges.push(`<span class="badge badge-warning" title="LAB แนบมากับคลินิกนี้">LAB ${p.ownLabCount}</span>`);
+              }
+              if (p.otherClinicLabs?.length) {
+                for (const oc of p.otherClinicLabs) {
+                  badges.push(`<span class="badge badge-danger" title="LAB แนบอยู่กับคลินิกอื่น (${escapeHtml(oc.clinicName)})">LAB ${escapeHtml(oc.clinicName)} ${oc.count}</span>`);
+                }
+              }
+              if (p.unlinkedLabCount) {
+                badges.push(`<span class="badge badge-neutral" title="LAB จาก HI เดิม (ไม่ผูก Slot)">LAB HI ${p.unlinkedLabCount}</span>`);
+              }
+            } else if (p.labCount) {
+              badges.push(`<span class="badge badge-warning">LAB ${p.labCount}</span>`);
+            }
             if (p.xrayCount) badges.push(`<span class="badge badge-indigo">XR ${p.xrayCount}</span>`);
             if (p.prcdCount) badges.push(`<span class="badge badge-violet">หัตถการ ${p.prcdCount}</span>`);
             const statusText = p.fuok === 1
