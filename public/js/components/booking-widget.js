@@ -21,6 +21,22 @@ import { attachThaiDatePickers } from './thai-datepicker.js';
 
 const ALL_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30'];
 const PRINT_AFTER_STORAGE_KEY = 'hislot_print_after_save';
+const DAY_VIEW_MODE_STORAGE_KEY = 'hislot_day_view_mode';
+
+function getSavedDayViewMode() {
+  try {
+    const val = localStorage.getItem(DAY_VIEW_MODE_STORAGE_KEY);
+    return val === 'slot_only' ? 'slot_only' : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
+function saveDayViewMode(mode) {
+  try {
+    localStorage.setItem(DAY_VIEW_MODE_STORAGE_KEY, mode === 'slot_only' ? 'slot_only' : 'all');
+  } catch { /* ignore storage errors */ }
+}
 
 function getSavedPrintAfterPref() {
   try {
@@ -245,6 +261,7 @@ export async function mountBookingWidget(container, options = {}) {
     upcomingTable: null,
     upcomingScope: 'all', // 'all' | 'clinic'
     upcomingTimeRange: 'past3m', // 'upcoming' | 'past3m'
+    dayViewMode: getSavedDayViewMode(), // 'all' | 'slot_only'
     mockDayData: isAdmin && new URLSearchParams(window.location.search).get('mock') === '1',
     selectedBasketKey: null, // 'main' | String(uid)
   };
@@ -314,9 +331,21 @@ export async function mountBookingWidget(container, options = {}) {
 
             <div class="cal3-selector" id="cal3-selector"></div>
 
+            <div class="cal-view-mode-bar" role="group" aria-label="เลือกการแสดงนัดในปฏิทินและรายชื่อ">
+              <label class="upcoming-chk-opt ${state.dayViewMode === 'all' ? 'active' : ''}" title="แสดงทั้งนัด Slot และนัดปกติ">
+                <input type="checkbox" name="bw-day-view-mode" value="all" ${state.dayViewMode === 'all' ? 'checked' : ''}>
+                <span>ทั้งหมด</span>
+              </label>
+              <label class="upcoming-chk-opt ${state.dayViewMode === 'slot_only' ? 'active' : ''}" title="แสดงเฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น">
+                <input type="checkbox" name="bw-day-view-mode" value="slot_only" ${state.dayViewMode === 'slot_only' ? 'checked' : ''}>
+                <span>เฉพาะ Slot</span>
+              </label>
+            </div>
+
             <div class="cal12-legend">
               <div class="cal12-legend-row">
-                <span class="cal12-legend-item"><i class="cal12-swatch is-avail"></i>ว่าง</span>
+                <span class="cal12-legend-item"><i class="cal12-swatch is-avail"></i>Slot ว่าง</span>
+                <span class="cal12-legend-item"><i class="cal12-swatch is-normal"></i>นัดปกติ</span>
                 <span class="cal12-legend-item"><i class="cal12-swatch is-warn"></i>ใกล้เต็ม</span>
                 <span class="cal12-legend-item"><i class="cal12-swatch is-full"></i>เต็ม</span>
                 <span class="cal12-legend-item"><i class="cal12-swatch is-hol"></i>วันหยุด</span>
@@ -392,8 +421,19 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="cockpit-panel-toolbar">
                   <div class="flex items-center gap-2" style="flex-wrap:wrap;">
                     <button type="button" class="btn btn-sm btn-primary" id="bw-btn-show-all-appts" title="ยกเลิกการกรองตาม Slot เพื่อแสดงคนไข้ทุกคนของวันนี้">ดูทุก Slot</button>
-                    <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>มาตามนัด</span>
-                    <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#dcfce7; border:1px solid #16a34a;"></i>Slot</span>
+                    <div class="upcoming-time-checks" role="group" aria-label="กรองประเภทนัดวันนี้">
+                      <label class="upcoming-chk-opt ${state.dayViewMode === 'all' ? 'active' : ''}" title="แสดงทั้งนัด Slot และนัดปกติ">
+                        <input type="checkbox" name="bw-day-view-mode" value="all" ${state.dayViewMode === 'all' ? 'checked' : ''}>
+                        <span id="bw-day-mode-lbl-all">ทั้งหมด</span>
+                      </label>
+                      <label class="upcoming-chk-opt ${state.dayViewMode === 'slot_only' ? 'active' : ''}" title="แสดงเฉพาะรายการนัดระบบ Slot">
+                        <input type="checkbox" name="bw-day-view-mode" value="slot_only" ${state.dayViewMode === 'slot_only' ? 'checked' : ''}>
+                        <span id="bw-day-mode-lbl-slot">เฉพาะ Slot</span>
+                      </label>
+                    </div>
+                    <span id="bw-day-pts-counts" class="flex items-center gap-1"></span>
+                    <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>นัดปกติ / มาตามนัด</span>
+                    <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#dcfce7; border:1px solid #16a34a;"></i>นัด Slot</span>
                     <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#fce7f3; border:1px solid #db2777;"></i>ไม่มาตามนัด</span>
                   </div>
                   <div class="flex items-center gap-1">
@@ -429,6 +469,7 @@ export async function mountBookingWidget(container, options = {}) {
                       </label>
                     </div>
                   </div>
+                  <span id="bw-upcoming-counts" class="flex items-center gap-1" style="margin-left:auto;"></span>
                   <span class="text-sm text-muted">คลิกเพื่อดูและพิมพ์ใบนัด PDF</span>
                 </div>
                 <div class="cockpit-table-scroll" style="padding:0.35rem 0.5rem;">
@@ -640,8 +681,13 @@ export async function mountBookingWidget(container, options = {}) {
         const holName = data.holidays?.[ymd] || '';
         const isHoliday = Boolean(holName);
         const cntObj = data.counts?.[ymd];
-        const total = cntObj ? cntObj.total : 0;
-        monthTotal += total;
+        const total = cntObj ? Number(cntObj.total || 0) : 0;
+        const slotted = cntObj ? Number(cntObj.slotted || 0) : 0;
+        const normal = cntObj ? Number(cntObj.normal || 0) : 0;
+        const showNormal = state.dayViewMode !== 'slot_only';
+        const visibleNormal = showNormal ? normal : 0;
+        const visibleTotal = slotted + visibleNormal;
+        monthTotal += visibleTotal;
         const ptCnt = data.patientDates?.[ymd] || 0;
         const ptInfo = data.patientDateDetails?.[ymd] || null;
         const hasPtSlot = Boolean(ptInfo && ptInfo.slotCnt > 0);
@@ -655,12 +701,14 @@ export async function mountBookingWidget(container, options = {}) {
         if (isHoliday) classes.push('is-holiday');
         else if (isWeekend) classes.push('is-weekend');
 
-        if (!isHoliday && total > 0) {
-          const ratio = dailyQuota > 0 ? total / dailyQuota : 0;
+        if (!isHoliday && slotted > 0) {
+          const ratio = dailyQuota > 0 ? slotted / dailyQuota : 0;
           if (ratio >= 1) classes.push('load-full');
           else if (ratio >= 0.8) classes.push('load-high');
           else if (ratio >= 0.5) classes.push('load-mid');
           else classes.push('load-low');
+        } else if (!isHoliday && visibleNormal > 0) {
+          classes.push('has-normal-only');
         }
         const isDisabledDay = isHoliday || isWeekend;
         if (isDisabledDay) classes.push('is-disabled');
@@ -671,17 +719,28 @@ export async function mountBookingWidget(container, options = {}) {
         const tipParts = [formatThaiDate(ymd, true)];
         if (isHoliday) tipParts.push(`วันหยุดราชการ: ${holName} (ไม่สามารถนัดได้)`);
         else if (isWeekend) tipParts.push(`${dow === 0 ? 'วันอาทิตย์' : 'วันเสาร์'} (ไม่สามารถนัดได้)`);
-        if (total > 0) tipParts.push(`นัดแล้ว ${total} / ${dailyQuota} ราย (รอตรวจ ${cntObj.pending})`);
-        else if (!isDisabledDay) tipParts.push(`ว่าง ${dailyQuota} ราย`);
+        if (slotted > 0 && visibleNormal > 0) {
+          tipParts.push(`นัด Slot ${slotted}/${dailyQuota} ราย + นัดปกติ ${visibleNormal} ราย (รวม ${visibleTotal} ราย)`);
+        } else if (slotted > 0) {
+          tipParts.push(`นัด Slot ${slotted} / ${dailyQuota} ราย (รอตรวจ ${cntObj.pending})`);
+        } else if (visibleNormal > 0) {
+          tipParts.push(`นัดปกติ ${visibleNormal} ราย (Slot ว่าง ${dailyQuota} ราย)`);
+        } else if (!isDisabledDay) {
+          tipParts.push(`ว่าง ${dailyQuota} ราย`);
+        }
         if (hasPtSlot && hasPtOther) tipParts.push(`ผู้ป่วยรายนี้มีนัด Slot (${ptInfo.slotCnt}) และนัดปกติ/คลินิกอื่น (${ptInfo.otherCnt})`);
         else if (hasPtSlot) tipParts.push(`ผู้ป่วยรายนี้มีนัด Slot แล้ว (${ptInfo.slotCnt} รายการ)`);
         else if (hasPtOther) tipParts.push(`ผู้ป่วยรายนี้มีนัดปกติ/คลินิกอื่น (${ptInfo?.otherCnt || ptCnt} รายการ)`);
 
         const badgeContent = isHoliday
           ? '<span class="cal-day-cnt">หยุด</span>'
-          : total > 0
-            ? `<span class="cal-day-cnt">${total}</span>`
-            : '';
+          : (slotted > 0 && visibleNormal > 0)
+            ? `<span class="cal-day-cnt-wrap"><span class="cal-day-cnt">${slotted}</span><span class="cal-day-cnt is-normal">${visibleNormal}</span></span>`
+            : slotted > 0
+              ? `<span class="cal-day-cnt">${slotted}</span>`
+              : visibleNormal > 0
+                ? `<span class="cal-day-cnt is-normal">${visibleNormal}</span>`
+                : '';
 
         const ptDotsHtml = (hasPtSlot || hasPtOther)
           ? `<span class="cal-pt-dots" aria-hidden="true">${hasPtSlot ? '<i class="cal-pt-dot slot"></i>' : ''}${hasPtOther ? '<i class="cal-pt-dot other"></i>' : ''}</span>`
@@ -2527,6 +2586,7 @@ export async function mountBookingWidget(container, options = {}) {
       const activeSlots = (data.slots || []).filter(s => !s.is_break);
       const totalQuota = activeSlots.reduce((s, x) => s + Number(x.max_quota || 0), 0);
       const bookedTotal = data.totalClinicAppointments || 0;
+      const normalTotal = Number(data.unslottedCount || 0);
       const remainTotal = Math.max(0, totalQuota - bookedTotal);
       const pctTotal = totalQuota > 0 ? Math.round((bookedTotal / totalQuota) * 100) : 0;
       const clinicName = data.clinic?.clinic_name || cln;
@@ -2554,25 +2614,7 @@ export async function mountBookingWidget(container, options = {}) {
       root.querySelector('#bw-day-hero-sub').innerHTML =
         `คลินิก: <strong>${escapeHtml(clinicName)}</strong> ${data.isWorkday ? '<span class="badge badge-success">วันทำการปกติ</span>' : '<span class="badge badge-danger">วันหยุด</span>'}${mockBadge}`;
 
-      root.querySelector('#bw-day-mini-kpis').innerHTML = `
-        <div class="day-mini-kpi">
-          <div class="v" style="color:var(--primary);">${bookedTotal}</div>
-          <div class="l">นัดแล้ว</div>
-        </div>
-        <div class="day-mini-kpi">
-          <div class="v" style="color:var(--success);">${remainTotal}</div>
-          <div class="l">ว่างคงเหลือ</div>
-        </div>
-        <div class="day-mini-kpi">
-          <div class="v">${totalQuota}</div>
-          <div class="l">โควต้ารวม</div>
-        </div>
-        <div class="day-mini-kpi">
-          <div class="v" style="color:${pctTotal >= 100 ? 'var(--danger)' : pctTotal >= 80 ? 'var(--warning)' : 'var(--text-primary)'};">${pctTotal}%</div>
-          <div class="l">ความหนาแน่น</div>
-        </div>
-      `;
-
+      renderDayHeroKpis();
       renderSlotCards(data.slots || []);
       renderDayPatientsList();
     } catch (err) {
@@ -2586,16 +2628,81 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
+  function renderDayHeroKpis() {
+    const data = state.availability;
+    const kpiEl = root.querySelector('#bw-day-mini-kpis');
+    if (!kpiEl || !data) return;
+    const activeSlots = (data.slots || []).filter(s => !s.is_break);
+    const totalQuota = activeSlots.reduce((s, x) => s + Number(x.max_quota || 0), 0);
+    const bookedTotal = data.totalClinicAppointments || 0;
+    const normalTotal = Number(data.unslottedCount || 0);
+    const remainTotal = Math.max(0, totalQuota - bookedTotal);
+    const pctTotal = totalQuota > 0 ? Math.round((bookedTotal / totalQuota) * 100) : 0;
+    const showNormalKpi = state.dayViewMode !== 'slot_only' && normalTotal > 0;
+
+    kpiEl.innerHTML = `
+      <div class="day-mini-kpi">
+        <div class="v" style="color:var(--primary);">${bookedTotal}</div>
+        <div class="l">นัด Slot</div>
+      </div>
+      ${showNormalKpi ? `
+        <div class="day-mini-kpi is-normal-kpi" title="รายการนัดปกติ (นอกระบบ Slot) ของคลินิกนี้ในวันนี้">
+          <div class="v" style="color:#334155;">${normalTotal}</div>
+          <div class="l">นัดปกติ</div>
+        </div>
+      ` : ''}
+      <div class="day-mini-kpi">
+        <div class="v" style="color:var(--success);">${remainTotal}</div>
+        <div class="l">ว่างคงเหลือ</div>
+      </div>
+      <div class="day-mini-kpi">
+        <div class="v">${totalQuota}</div>
+        <div class="l">โควต้ารวม</div>
+      </div>
+      <div class="day-mini-kpi">
+        <div class="v" style="color:${pctTotal >= 100 ? 'var(--danger)' : pctTotal >= 80 ? 'var(--warning)' : 'var(--text-primary)'};">${pctTotal}%</div>
+        <div class="l">ความหนาแน่น</div>
+      </div>
+    `;
+  }
+
+  function setDayViewMode(nextMode) {
+    state.dayViewMode = nextMode === 'slot_only' ? 'slot_only' : 'all';
+    saveDayViewMode(state.dayViewMode);
+    root.querySelectorAll('input[name="bw-day-view-mode"]').forEach(chk => {
+      const isActive = chk.value === state.dayViewMode;
+      chk.checked = isActive;
+      chk.closest('.upcoming-chk-opt')?.classList.toggle('active', isActive);
+    });
+    render12MonthCalendar();
+    renderDayHeroKpis();
+    renderDayPatientsList();
+  }
+
+  root.querySelectorAll('input[name="bw-day-view-mode"]').forEach(chk => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) {
+        setDayViewMode(chk.value);
+      } else {
+        setDayViewMode(chk.value === 'slot_only' ? 'all' : 'slot_only');
+      }
+    });
+  });
+
   function renderDayPatientsList() {
     const q = (elDayPtsFilter.value || '').trim().toLowerCase();
 
-    // Filter by clicked Slot if state.filterSlotId is active, else default to ALL appointments
-    let baseList = state.dayPatients;
+    const modeScopedPatients = state.dayViewMode === 'slot_only'
+      ? state.dayPatients.filter(p => Number(p.slot_id || 0) > 0)
+      : state.dayPatients;
+
+    // Filter by clicked Slot if state.filterSlotId is active, else default to mode-scoped appointments
+    let baseList = modeScopedPatients;
     let activeSlotLabel = '';
     if (state.filterSlotId !== null) {
       const slotObj = (state.availability?.slots || []).find(s => s.id === state.filterSlotId);
       activeSlotLabel = slotObj ? slotObj.slot_label : '';
-      baseList = state.dayPatients.filter(p => Number(p.slot_id) === Number(state.filterSlotId));
+      baseList = modeScopedPatients.filter(p => Number(p.matchedSlotId || p.slot_id) === Number(state.filterSlotId));
     }
 
     const list = baseList.filter(p =>
@@ -2606,16 +2713,34 @@ export async function mountBookingWidget(container, options = {}) {
       String(p.dscrptn || '').toLowerCase().includes(q)
     );
 
+    const totalDayCount = state.dayPatients.length;
+    const slotDayCount = state.dayPatients.filter(p => Number(p.slot_id || 0) > 0).length;
+    const normalDayCount = totalDayCount - slotDayCount;
+
+    const lblDayAll = root.querySelector('#bw-day-mode-lbl-all');
+    const lblDaySlot = root.querySelector('#bw-day-mode-lbl-slot');
+    if (lblDayAll) lblDayAll.textContent = `ทั้งหมด (${totalDayCount})`;
+    if (lblDaySlot) lblDaySlot.textContent = `เฉพาะ Slot (${slotDayCount})`;
+
+    const dayCountsEl = root.querySelector('#bw-day-pts-counts');
+    if (dayCountsEl) {
+      dayCountsEl.innerHTML = `
+        <span class="badge badge-success" title="จำนวนนัดในระบบ Slot">Slot ${slotDayCount}</span>
+        <span class="badge badge-normal-white" title="จำนวนนัดปกติ (นอกระบบ Slot)">นัดปกติ ${normalDayCount}</span>
+      `;
+    }
+
+    const modeLabel = state.dayViewMode === 'slot_only' ? 'นัด Slot' : 'นัดทั้งหมด';
     if (state.filterSlotId !== null) {
       root.querySelector('#bw-day-pts-title').textContent =
-        `รายชื่อใน Slot ${activeSlotLabel} (${list.length} ราย จากทั้งหมด ${state.dayPatients.length} ราย)`;
+        `Slot ${activeSlotLabel} (${list.length}) • Slot ${slotDayCount} | ปกติ ${normalDayCount}`;
       elBtnShowAll.className = 'btn btn-sm btn-outline';
-      elBtnShowAll.textContent = `แสดงนัด Slot ทั้งหมด (${state.dayPatients.length})`;
+      elBtnShowAll.textContent = `แสดง${modeLabel} (${modeScopedPatients.length})`;
     } else {
       root.querySelector('#bw-day-pts-title').textContent =
-        `รายชื่อผู้ป่วยนัด Slot วันที่ ${formatThaiDate(state.selectedDate)} (${list.length} ราย)`;
+        `รายชื่อวันนัด (Slot ${slotDayCount} | ปกติ ${normalDayCount})`;
       elBtnShowAll.className = 'btn btn-sm btn-primary';
-      elBtnShowAll.textContent = `แสดงนัด Slot ทั้งหมด (${state.dayPatients.length})`;
+      elBtnShowAll.textContent = `แสดง${modeLabel} (${modeScopedPatients.length})`;
     }
 
     const body = root.querySelector('#bw-day-pts-body');
@@ -2675,12 +2800,15 @@ export async function mountBookingWidget(container, options = {}) {
                 ? '<span class="badge badge-danger">ไม่มาตามนัด</span>'
                 : isSlotRow
                   ? '<span class="badge badge-success">นัด Slot</span>'
-                  : '<span class="badge badge-warning">รอตรวจ</span>';
+                  : '<span class="badge badge-normal-white">นัดปกติ</span>';
+            const slotBadgeHtml = isSlotRow
+              ? `<span class="badge badge-primary">${escapeHtml(p.slotLabel)}</span>`
+              : `<span class="badge badge-normal-white">${escapeHtml(p.slotLabel)}</span>`;
             return `
               <tr class="${rowCls}" data-day-oapp-id="${p.id}" data-day-past="${isPastDay ? '1' : '0'}">
                 <td class="col-fit font-mono"><strong>${escapeHtml(p.hn)}</strong></td>
                 <td class="col-fit">${escapeHtml(p.patientName)} ${isCurrentPt ? '<span class="badge badge-violet">ผู้ป่วยคนนี้</span>' : ''}</td>
-                <td class="col-fit"><span class="badge badge-primary">${escapeHtml(p.slotLabel)}</span></td>
+                <td class="col-fit">${slotBadgeHtml}</td>
                 <td class="col-fit">${badges.length ? badges.join(' ') : '<span class="text-muted">-</span>'}</td>
                 <td class="col-note-compact" title="${escapeHtml(p.dscrptn || '-')}">${escapeHtml(p.dscrptn || '-')}</td>
                 <td class="col-fit" style="text-align:center;">${statusText}</td>
@@ -3007,7 +3135,11 @@ export async function mountBookingWidget(container, options = {}) {
       const card = root.querySelector('#bw-patient-card');
       card.classList.remove('hidden');
       const clinicLabel = state.resolvedClinicLabel || elCln.value || '';
-      const effectiveDct = String(initialDct || data.visit?.dct || currentUser?.dct || '').trim();
+      const rawInitDct = String(initialDct || '').trim();
+      const rawVisitDct = String(data.visit?.dct || '').trim();
+      const effectiveDct = (rawInitDct && rawInitDct.length < 4 && rawVisitDct.startsWith(rawInitDct))
+        ? rawVisitDct
+        : (rawInitDct || rawVisitDct || String(currentUser?.dct || '').trim());
       if (effectiveDct) {
         await resolveBannerDct(effectiveDct);
       } else if (currentUser?.fullName) {
@@ -3023,7 +3155,8 @@ export async function mountBookingWidget(container, options = {}) {
       const upcomingOnly = allAppts3m.filter(r => String(r.fudate || '') >= todayYmd);
       state.patientAllAppointments = allAppts3m;
       state.patientAppointments = upcomingOnly;
-      const upCount = upcomingOnly.length;
+      const groupedUpcoming = groupPatientAppointmentsByVnAndCln(upcomingOnly);
+      const upCount = groupedUpcoming.length;
 
       card.innerHTML = `
         <div class="patient-banner compact">
@@ -3060,7 +3193,7 @@ export async function mountBookingWidget(container, options = {}) {
       if (btnViewUp) {
         btnViewUp.onmouseenter = () => { btnViewUp.style.background = 'rgba(251,191,36,0.3)'; };
         btnViewUp.onmouseleave = () => { btnViewUp.style.background = 'rgba(251,191,36,0.16)'; };
-        btnViewUp.onclick = () => openUpcomingAppointmentsModal(data.patient, upcomingOnly);
+        btnViewUp.onclick = () => openUpcomingAppointmentsModal(data.patient, groupedUpcoming);
       }
 
       const upTitle = root.querySelector('#bw-upcoming-title');
@@ -3200,20 +3333,96 @@ export async function mountBookingWidget(container, options = {}) {
     );
   }
 
+  function groupPatientAppointmentsByVnAndCln(rows = []) {
+    const groups = new Map();
+    for (const r of rows) {
+      const fudate = String(r.fudate || '').slice(0, 10);
+      const vnKey = Number(r.vn || 0) > 0 ? `VN:${r.vn}` : `HN:${r.hn || 0}`;
+      const rawCln = String(r.cln || '').trim();
+      const itemType = String(r.itemType || '').toUpperCase();
+      const isLab = itemType === 'LAB' || (rawCln.length >= 2 && rawCln.startsWith('7'));
+      const isXray = itemType === 'XRAY' || (rawCln.length >= 2 && rawCln.startsWith('8'));
+
+      if (isLab || isXray) {
+        const gType = isLab ? 'LAB' : 'XRAY';
+        const gCln = isLab ? '7' : '8';
+        const key = `${fudate}|${vnKey}|${gType}`;
+        const label = String(r.dscrptn || rawCln).trim();
+        if (!groups.has(key)) {
+          groups.set(key, {
+            ...r,
+            cln: gCln,
+            itemType: gType,
+            clinicName: isLab ? 'คลินิกชันสูตร (LAB)' : 'คลินิกเอกซเรย์ (X-RAY)',
+            groupedItems: label ? [label] : [],
+            groupedIds: [r.id],
+            groupedCount: 1,
+            isGroupedSub: true,
+          });
+        } else {
+          const g = groups.get(key);
+          g.groupedIds.push(r.id);
+          g.groupedCount += 1;
+          if (label && !g.groupedItems.includes(label)) g.groupedItems.push(label);
+          if (Number(r.futime || 0) > 0 && (!Number(g.futime || 0) || Number(r.futime) < Number(g.futime))) {
+            g.futime = r.futime;
+            g.futimeText = r.futimeText;
+          }
+          if (Number(r.slot_id || 0) > 0 && !Number(g.slot_id || 0)) {
+            g.slot_id = r.slot_id;
+            g.slotCln = r.slotCln || g.slotCln;
+          }
+          if (r.isHiSlotPrep) g.isHiSlotPrep = true;
+        }
+      } else {
+        const isNote0 = rawCln === '0' || rawCln === '00100';
+        const key = isNote0
+          ? `${fudate}|${vnKey}|ID:${r.id}`
+          : `${fudate}|${vnKey}|CLN:${rawCln}`;
+        if (!groups.has(key)) {
+          groups.set(key, { ...r, groupedIds: [r.id], groupedCount: 1, isGroupedSub: false });
+        } else {
+          const g = groups.get(key);
+          g.groupedIds.push(r.id);
+          g.groupedCount += 1;
+          if (Number(r.slot_id || 0) > 0 && !Number(g.slot_id || 0)) {
+            g.id = r.id;
+            g.slot_id = r.slot_id;
+            g.slotCln = r.slotCln;
+            g.futime = r.futime;
+            g.futimeText = r.futimeText;
+            g.dscrptn = r.dscrptn || g.dscrptn;
+          }
+        }
+      }
+    }
+
+    return [...groups.values()].map(g => {
+      if (g.isGroupedSub) {
+        const joined = g.groupedItems.join(', ');
+        const suffix = g.groupedCount > 1 ? ` (${g.groupedCount} รายการ)` : '';
+        return {
+          ...g,
+          dscrptn: joined ? `${joined}${suffix}` : `${g.itemType}${suffix}`,
+        };
+      }
+      return g;
+    });
+  }
+
   function getPatientAppointmentsOnDate(dateStr) {
     const target = String(dateStr || '').slice(0, 10);
     if (!target) return [];
     const source = (state.patientAllAppointments && state.patientAllAppointments.length)
       ? state.patientAllAppointments
       : (state.patientAppointments || []);
-    return source
-      .filter(a => String(a.fudate || '').slice(0, 10) === target)
-      .sort((a, b) => {
-        const ta = Number(a.futime || 0);
-        const tb = Number(b.futime || 0);
-        if (ta !== tb) return ta - tb;
-        return Number(a.id || 0) - Number(b.id || 0);
-      });
+    const onDate = source.filter(a => String(a.fudate || '').slice(0, 10) === target);
+    return groupPatientAppointmentsByVnAndCln(onDate).sort((a, b) => {
+      const ta = Number(a.futime || 0);
+      const tb = Number(b.futime || 0);
+      if (ta !== tb) return ta - tb;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
   }
 
   function openDayExistingAppointmentsModal(dateStr) {
@@ -3268,8 +3477,10 @@ export async function mountBookingWidget(container, options = {}) {
       const cls = getAppointmentRowClass(r);
       if (Number(r.fuok) === 1) return '<span class="badge badge-neutral">มาตามนัด</span>';
       if (cls === 'appt-row-overdue') return '<span class="badge badge-danger">ไม่มาตามนัด</span>';
+      if (r.isGroupedSub && r.itemType === 'LAB') return `<span class="badge badge-warning">LAB${r.groupedCount > 1 ? ` (${r.groupedCount})` : ''}</span>`;
+      if (r.isGroupedSub && r.itemType === 'XRAY') return `<span class="badge badge-indigo">X-RAY${r.groupedCount > 1 ? ` (${r.groupedCount})` : ''}</span>`;
       if (Number(r.slot_id || 0) > 0) return '<span class="badge badge-success">นัด Slot</span>';
-      return '<span class="badge badge-warning">นัดปกติ</span>';
+      return '<span class="badge badge-normal-white">นัดปกติ</span>';
     };
 
     const renderContent = () => {
@@ -3324,7 +3535,7 @@ export async function mountBookingWidget(container, options = {}) {
                     const isHiSlotPrep = Boolean(r.isHiSlotPrep);
                     const isOwn = isRowInOwnClinic(r);
                     const rawClnStr = String(r.cln || '').trim();
-                    const isSubOrder = rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2'));
+                    const isSubOrder = Boolean(r.isGroupedSub) || (rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2')));
                     const canMove = !isPast && isSlotRow && !isSubOrder && (!lockCln || isOwn);
                     const canDel = (isSlotRow || isHiSlotPrep) && isOwn;
                     const noDelTip = !isOwn
@@ -3650,7 +3861,7 @@ export async function mountBookingWidget(container, options = {}) {
   }
 
   function updateUpcomingFilterUI() {
-    const all3mRows = state.patientAllAppointments || [];
+    const all3mRows = groupPatientAppointmentsByVnAndCln(state.patientAllAppointments || []);
     const upcomingOnlyRows = all3mRows.filter(r => !isPastAppointmentDate(r.fudate));
     const timeFilteredRows = state.upcomingTimeRange === 'past3m' ? all3mRows : upcomingOnlyRows;
     const clinicRows = timeFilteredRows.filter(isRowInCurrentClinic);
@@ -3666,10 +3877,22 @@ export async function mountBookingWidget(container, options = {}) {
     if (lblTimeUpcoming) lblTimeUpcoming.textContent = `นัดที่ยังไม่มาถึง (${upcomingOnlyRows.length})`;
     if (lblTimePast3m) lblTimePast3m.textContent = `รวมผ่านมา 3 เดือนย้อนหลัง (${all3mRows.length})`;
 
+    const displayedUpcoming = state.upcomingScope === 'clinic' ? clinicRows : timeFilteredRows;
+    const upSlotCount = displayedUpcoming.filter(r => !r.isGroupedSub && Number(r.slot_id || 0) > 0).length;
+    const upNormalCount = displayedUpcoming.filter(r => !r.isGroupedSub && !(Number(r.slot_id || 0) > 0)).length;
+
+    const upCountsEl = root.querySelector('#bw-upcoming-counts');
+    if (upCountsEl) {
+      upCountsEl.innerHTML = `
+        <span class="badge badge-success" title="จำนวนนัดในระบบ Slot (1 VN = 1 Slot)">Slot ${upSlotCount}</span>
+        <span class="badge badge-normal-white" title="จำนวนนัดปกติ (นอกระบบ Slot)">นัดปกติ ${upNormalCount}</span>
+      `;
+    }
+
     if (state.patient) {
       const upTitle = root.querySelector('#bw-upcoming-title');
       if (upTitle) {
-        upTitle.textContent = `รายการนัดของ HN ${state.patient.hn} (${timeFilteredRows.length} รายการ)`;
+        upTitle.textContent = `รายการนัด HN ${state.patient.hn} (Slot ${upSlotCount} | ปกติ ${upNormalCount})`;
       }
     }
 
@@ -3808,8 +4031,10 @@ export async function mountBookingWidget(container, options = {}) {
             const cls = getAppointmentRowClass(d);
             if (Number(d.fuok) === 1) return '<span class="badge badge-neutral">มาตามนัด</span>';
             if (cls === 'appt-row-overdue') return '<span class="badge badge-danger">ไม่มาตามนัด</span>';
+            if (d.isGroupedSub && d.itemType === 'LAB') return `<span class="badge badge-warning">LAB${d.groupedCount > 1 ? ` (${d.groupedCount})` : ''}</span>`;
+            if (d.isGroupedSub && d.itemType === 'XRAY') return `<span class="badge badge-indigo">X-RAY${d.groupedCount > 1 ? ` (${d.groupedCount})` : ''}</span>`;
             if (d.slot_id) return '<span class="badge badge-success">นัด Slot</span>';
-            return '<span class="badge badge-warning">ยังไม่มา</span>';
+            return '<span class="badge badge-normal-white">นัดปกติ</span>';
           },
         },
         {
@@ -3823,7 +4048,7 @@ export async function mountBookingWidget(container, options = {}) {
             const belongsToGetCln = !lockCln || belongsToOwnCln;
             const canDel = (isSlotRow || isHiSlotPrep) && belongsToOwnCln;
             const rawClnStr = String(d.cln || '').trim();
-            const isSubOrder = rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2'));
+            const isSubOrder = Boolean(d.isGroupedSub) || (rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2')));
             const canMove = !isPast && isSlotRow && !isSubOrder && belongsToGetCln;
             if (isPast && !canDel) {
               return '<span class="text-muted text-sm" title="เลยวันนัดแล้ว ไม่สามารถพิมพ์ใบนัดได้">-</span>';

@@ -17,6 +17,9 @@ export async function resolveDctNameMap(dctCodes = []) {
     } else if (code.length === 4) {
       twoChar.add(code.slice(0, 2));
       twoChar.add(code.slice(2, 4));
+    } else if (code.length === 3) {
+      twoChar.add(code.slice(0, 2));
+      lcnoSet.add(code);
     } else if (code.length === 2) {
       twoChar.add(code);
     } else {
@@ -80,6 +83,9 @@ export async function resolveDctNameMap(dctCodes = []) {
       } else {
         result.set(code, { short: code, full: code });
       }
+    } else if (code.length === 3 && byDct.has(code.slice(0, 2))) {
+      const d = byDct.get(code.slice(0, 2));
+      result.set(code, { short: d.shortName, full: `${d.fullName} (${code})` });
     } else if (byDct.has(code)) {
       const d = byDct.get(code);
       result.set(code, { short: d.shortName, full: `${d.fullName} (${code})` });
@@ -108,6 +114,9 @@ export async function resolveDctDetailMap(dctCodes = []) {
     else if (code.length === 4) {
       twoChar.add(code.slice(0, 2));
       twoChar.add(code.slice(2, 4));
+    } else if (code.length === 3) {
+      twoChar.add(code.slice(0, 2));
+      lcnoSet.add(code);
     } else if (code.length === 2) {
       twoChar.add(code);
     } else {
@@ -210,6 +219,9 @@ export async function resolveDctDetailMap(dctCodes = []) {
           doctorCode: '',
         });
       }
+    } else if (code.length === 3 && byDct.has(code.slice(0, 2))) {
+      const d = byDct.get(code.slice(0, 2));
+      result.set(code, { short: d.shortName, full: `${d.fullName} (${code})` });
     } else if (byDct.has(code)) {
       const d = byDct.get(code);
       result.set(code, {

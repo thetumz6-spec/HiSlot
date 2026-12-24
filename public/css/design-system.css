@@ -1201,6 +1201,52 @@ html[data-font-scale="200"] .booking-split {
   border-radius: 4px;
   margin-top: 2px;
 }
+.cal-view-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.38rem;
+}
+.cal-view-mode-bar .upcoming-chk-opt {
+  flex: 1;
+  justify-content: center;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.74rem;
+}
+.cal-day-cnt-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 2px;
+  max-width: 100%;
+}
+.cal-day-cnt-wrap .cal-day-cnt {
+  margin-top: 0;
+  padding: 1.5px 3px;
+}
+.cal-day-cnt.is-normal {
+  background: #ffffff !important;
+  color: #334155 !important;
+  border: 1px solid #94a3b8;
+}
+.cal-day.has-normal-only:not(.is-selected) {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+.cal12-swatch.is-normal {
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+}
+.badge-normal-white {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+.day-mini-kpi.is-normal-kpi {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+}
 .cal-pt-dots {
   position: absolute;
   top: 2px;
@@ -1437,6 +1483,11 @@ html[data-font-scale="200"] .booking-split {
 .cal-day.is-selected .cal-day-cnt {
   background: rgba(255, 255, 255, 0.26) !important;
   color: #ffffff !important;
+}
+.cal-day.is-selected .cal-day-cnt.is-normal {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(255, 255, 255, 0.9);
 }
 
 /* Patient already has appointment on this date: subtle outline + top-right marker dot */

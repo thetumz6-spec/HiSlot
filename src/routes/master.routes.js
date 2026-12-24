@@ -305,22 +305,50 @@ export default async function masterRoutes(fastify) {
       const rows = await query('SELECT dct, lcno, fname, lname FROM dct WHERE BINARY dct IN (?, ?)', [nCode, dCode]);
       const nRow = rows.find(r => r.dct === nCode);
       const dRow = rows.find(r => r.dct === dCode);
-      const nurseShort = nRow ? String(nRow.fname || nRow.dct || '').trim() : '';
-      const docShort = dRow ? String(dRow.fname || dRow.dct || '').trim() : '';
-      const nurseName = nRow ? `${nRow.fname || ''} ${nRow.lname || ''}`.trim() : '';
-      const docName = dRow ? `${dRow.fname || ''} ${dRow.lname || ''}`.trim() : '';
-      let displayText = code;
-      if (nurseShort && docShort) {
-        displayText = nurseShort === docShort ? nurseShort : `${nurseShort} / ${docShort}`;
-      } else if (nurseShort) displayText = nurseShort;
-      else if (docShort) displayText = docShort;
-      return {
-        code,
-        type: 'nurse_doctor',
-        doctorName: docName,
-        nurseName,
-        displayText,
-      };
+      if (nRow || dRow) {
+        const nurseShort = nRow ? String(nRow.fname || nRow.dct || '').trim() : '';
+        const docShort = dRow ? String(dRow.fname || dRow.dct || '').trim() : '';
+        const nurseName = nRow ? `${nRow.fname || ''} ${nRow.lname || ''}`.trim() : '';
+        const docName = dRow ? `${dRow.fname || ''} ${dRow.lname || ''}`.trim() : '';
+        let displayText = code;
+        if (nurseShort && docShort) {
+          displayText = nurseShort === docShort ? nurseShort : `${nurseShort} / ${docShort}`;
+        } else if (nurseShort) displayText = nurseShort;
+        else if (docShort) displayText = docShort;
+        return {
+          code,
+          type: 'nurse_doctor',
+          doctorName: docName,
+          nurseName,
+          displayText,
+        };
+      }
+      // Fallback: 4-char lcno
+      const lcRows = await query('SELECT dct, lcno, fname, lname FROM dct WHERE BINARY lcno = ? LIMIT 1', [code]);
+      if (lcRows[0]) {
+        const docName = `${lcRows[0].fname || ''} ${lcRows[0].lname || ''}`.trim();
+        return {
+          code,
+          type: 'lcno',
+          doctorName: docName,
+          nurseName: '',
+          displayText: `${docName} (${code})`,
+        };
+      }
+    } else if (code.length === 3) {
+      // 3-char code (e.g. truncated nurse+doctor like 'fi4'): resolve first 2 chars from hi.dct
+      const prefix2 = code.slice(0, 2);
+      const rows = await query('SELECT dct, lcno, fname, lname FROM dct WHERE BINARY dct = ? LIMIT 1', [prefix2]);
+      if (rows[0]) {
+        const name = `${rows[0].fname || ''} ${rows[0].lname || ''}`.trim();
+        return {
+          code,
+          type: 'dct_prefix',
+          doctorName: '',
+          nurseName: name,
+          displayText: `${name} (${code})`,
+        };
+      }
     } else if (code.length === 2) {
       const rows = await query('SELECT dct, lcno, fname, lname FROM dct WHERE BINARY dct = ? LIMIT 1', [code]);
       if (rows[0]) {

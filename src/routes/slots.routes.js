@@ -400,13 +400,21 @@ export default async function slotsRoutes(fastify) {
 
     const matchCodes = getOappMatchCodesForClinic(cln);
     const placeholders = matchCodes.map(() => '?').join(',');
-    // Count ONLY patients managed by the Slot system (oapp.slot_id IS NOT NULL AND slot_id > 0)
-    const [oappRows, labTimeRows] = await Promise.all([
+    // Count Slot-managed appointments for Slot cards + normal (unslotted) appointments for overview (1 VN = 1 Slot)
+    const [oappRows, normalCountRows, labTimeRows] = await Promise.all([
       query(
-        `SELECT id, hn, futime, slot_id, fuok
+        `SELECT id, vn, hn, futime, slot_id, fuok
          FROM oapp
          WHERE fudate = ? AND BINARY cln IN (${placeholders})
-           AND slot_id IS NOT NULL AND slot_id > 0`,
+           AND slot_id IS NOT NULL AND slot_id > 0
+         ORDER BY id ASC`,
+        [date, ...matchCodes]
+      ),
+      query(
+        `SELECT COUNT(DISTINCT IF(vn > 0, vn, id)) AS cnt
+         FROM oapp
+         WHERE fudate = ? AND BINARY cln IN (${placeholders})
+           AND (slot_id IS NULL OR slot_id = 0)`,
         [date, ...matchCodes]
       ),
       // Count distinct patients scheduled for LAB blood draw per draw time on this date (for auto load-balancing)
@@ -420,6 +428,7 @@ export default async function slotsRoutes(fastify) {
         [date]
       ),
     ]);
+    const unslottedCount = Number(normalCountRows[0]?.cnt || 0);
 
     // Map 'HH:MM' -> distinct LAB patient count
     const labTimeCounts = {};
@@ -437,8 +446,15 @@ export default async function slotsRoutes(fastify) {
       if (ft > 0 && !slotIdByFutime.has(ft)) slotIdByFutime.set(ft, Number(s.id));
     }
 
+    // Count booked per slot: 1 VN = 1 Slot (deduplicate by vn > 0, fallback to id)
     const countBySlotId = new Map();
+    const seenSlotVns = new Set();
+    let distinctSlotBookings = 0;
     for (const row of oappRows) {
+      const vnKey = Number(row.vn || 0) > 0 ? `VN:${row.vn}` : `ID:${row.id}`;
+      if (seenSlotVns.has(vnKey)) continue;
+      seenSlotVns.add(vnKey);
+      distinctSlotBookings += 1;
       let sid = Number(row.slot_id);
       if (!activeSlotIds.has(sid)) {
         const ft = Number(row.futime || 0);
@@ -513,9 +529,9 @@ export default async function slotsRoutes(fastify) {
       holidayName,
       isWeekend,
       isWorkday: !isHoliday && !isWeekend,
-      totalClinicAppointments: oappRows.length,
+      totalClinicAppointments: distinctSlotBookings,
       labTimeCounts,
-      unslottedCount: 0,
+      unslottedCount,
       slots: enrichedSlots,
     };
   });
@@ -553,22 +569,34 @@ export default async function slotsRoutes(fastify) {
       ),
       query(
         `SELECT DATE_FORMAT(fudate, '%Y-%m-%d') AS d,
-                COUNT(*) AS total,
-                SUM(CASE WHEN fuok = 0 THEN 1 ELSE 0 END) AS pending,
-                COUNT(*) AS slotted
+                COUNT(DISTINCT IF(vn > 0, vn, id)) AS total,
+                COUNT(DISTINCT CASE WHEN fuok = 0 THEN IF(vn > 0, vn, id) END) AS pending,
+                COUNT(DISTINCT CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN IF(vn > 0, vn, id) END) AS slotted,
+                COUNT(DISTINCT CASE WHEN slot_id IS NULL OR slot_id = 0 THEN IF(vn > 0, vn, id) END) AS normal
          FROM oapp
          WHERE fudate BETWEEN ? AND ?
            AND BINARY cln IN (${placeholders})
-           AND slot_id IS NOT NULL AND slot_id > 0
          GROUP BY fudate`,
         [startDate, endDate, ...matchCodes]
       ),
       hn > 0
         ? query(
             `SELECT DATE_FORMAT(fudate, '%Y-%m-%d') AS d,
-                    COUNT(*) AS cnt,
-                    SUM(CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN 1 ELSE 0 END) AS slot_cnt,
-                    SUM(CASE WHEN (slot_id IS NULL OR slot_id = 0) THEN 1 ELSE 0 END) AS other_cnt
+                    COUNT(DISTINCT CONCAT(IF(vn > 0, vn, id), ':', CASE
+                      WHEN LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '7' THEN 'LAB'
+                      WHEN LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '8' THEN 'XRAY'
+                      ELSE TRIM(cln)
+                    END)) AS cnt,
+                    COUNT(DISTINCT CASE
+                      WHEN slot_id IS NOT NULL AND slot_id > 0
+                       AND NOT (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) IN ('7','8','2'))
+                      THEN IF(vn > 0, vn, id)
+                    END) AS slot_cnt,
+                    COUNT(DISTINCT CASE
+                      WHEN (slot_id IS NULL OR slot_id = 0)
+                       AND NOT (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) IN ('7','8','2'))
+                      THEN IF(vn > 0, vn, id)
+                    END) AS other_cnt
              FROM oapp
              WHERE hn = ? AND fudate BETWEEN ? AND ?
              GROUP BY fudate`,
@@ -586,6 +614,7 @@ export default async function slotsRoutes(fastify) {
         total: Number(c.total || 0),
         pending: Number(c.pending || 0),
         slotted: Number(c.slotted || 0),
+        normal: Number(c.normal || 0),
       };
     }
 
@@ -629,13 +658,22 @@ export default async function slotsRoutes(fastify) {
          FROM oapp o
          LEFT JOIN pt p ON p.hn = o.hn
          WHERE o.fudate = ? AND BINARY o.cln IN (${placeholders})
-           AND o.slot_id IS NOT NULL AND o.slot_id > 0
-         ORDER BY o.futime ASC, o.id ASC
+         ORDER BY (o.slot_id IS NOT NULL AND o.slot_id > 0) DESC, o.futime ASC, o.id ASC
          LIMIT 250`,
         [date, ...matchCodes]
       ),
       query('SELECT id, slot_label, futime_int FROM slot_setup WHERE BINARY cln = ? AND is_active = 1', [cln]),
     ]);
+
+    // Enforce 1 VN = 1 appointment row in day-patients (preferring Slot row over Normal if both exist)
+    const seenDayVns = new Set();
+    const dedupRows = [];
+    for (const r of rows) {
+      const k = Number(r.vn || 0) > 0 ? `VN:${r.vn}` : `ID:${r.id}`;
+      if (seenDayVns.has(k)) continue;
+      seenDayVns.add(k);
+      dedupRows.push(r);
+    }
 
     const slotById = new Map(slotRows.map(s => [Number(s.id), s]));
     const slotByFutime = new Map();
@@ -736,8 +774,8 @@ export default async function slotsRoutes(fastify) {
     return {
       date,
       cln,
-      count: rows.length,
-      patients: rows.map(r => {
+      count: dedupRows.length,
+      patients: dedupRows.map(r => {
         const sub = subMap.get(r.hn) || {
           lab: 0,
           ownLab: 0,
@@ -748,7 +786,10 @@ export default async function slotsRoutes(fastify) {
         };
         const ft = Number(r.futime || 0);
         const ftText = ft > 0 ? `${String(ft).padStart(4, '0').slice(0, 2)}:${String(ft).padStart(4, '0').slice(2, 4)}` : '-';
-        const matchedSlot = (r.slot_id ? slotById.get(Number(r.slot_id)) : null) || (ft > 0 ? slotByFutime.get(ft) : null);
+        const isSlotRow = Boolean(r.slot_id && Number(r.slot_id) > 0);
+        const matchedSlot = isSlotRow
+          ? ((r.slot_id ? slotById.get(Number(r.slot_id)) : null) || (ft > 0 ? slotByFutime.get(ft) : null))
+          : null;
         return {
           id: r.id,
           hn: r.hn,
@@ -757,9 +798,11 @@ export default async function slotsRoutes(fastify) {
           fudate: date,
           futime: ft,
           futimeText: ftText,
-          slot_id: r.slot_id || null,
+          slot_id: isSlotRow ? Number(r.slot_id) : null,
           matchedSlotId: matchedSlot ? matchedSlot.id : null,
-          slotLabel: matchedSlot ? matchedSlot.slot_label : (ft > 0 ? ftText : 'ไม่ระบุเวลา'),
+          slotLabel: isSlotRow
+            ? (matchedSlot ? matchedSlot.slot_label : (ft > 0 ? ftText : 'นัด Slot'))
+            : (ft > 0 ? `ปกติ (${ftText})` : 'นัดปกติ'),
           fuok: Number(r.fuok || 0),
           dscrptn: r.dscrptn || '',
           labCount: sub.lab,

@@ -163,15 +163,17 @@ export default async function dashboardRoutes(fastify) {
 
     const slotById = new Map(slotSetups.map(s => [s.id, s]));
 
-    // Query ONLY Slot-managed clinic appointments on requestedDate (o.slot_id IS NOT NULL AND o.slot_id > 0)
+    // Query clinic appointments on requestedDate (both Slot and Normal unless mode === 'slot_only')
     let clinicOapps = [];
     if (allMatchCodes.length > 0) {
-      let extraWhere = ' AND o.slot_id IS NOT NULL AND o.slot_id > 0';
-      if (mode === 'followup' || mode === 'slot_only') {
-        extraWhere += ' AND o.fuok = 0';
+      let extraWhere = '';
+      if (mode === 'slot_only') {
+        extraWhere = ' AND o.slot_id IS NOT NULL AND o.slot_id > 0 AND o.fuok = 0';
+      } else if (mode === 'followup') {
+        extraWhere = ' AND o.fuok = 0';
       }
 
-      clinicOapps = await query(
+      const rawClinicOapps = await query(
         `SELECT o.id, o.vn, o.hn, DATE_FORMAT(o.vstdate,'%Y-%m-%d') AS vstdate, o.vsttime,
                 o.dct, o.cln AS oapp_cln, o.dscrptn, DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate,
                 o.futime, o.fuok, o.slot_id, o.appoint_by,
@@ -183,9 +185,18 @@ export default async function dashboardRoutes(fastify) {
          WHERE o.fudate = ?
            AND BINARY o.cln IN (${allMatchCodes.map(() => '?').join(',')})
            ${extraWhere}
-         ORDER BY o.futime ASC, o.id ASC`,
+         ORDER BY (o.slot_id IS NOT NULL AND o.slot_id > 0) DESC, o.futime ASC, o.id ASC`,
         [requestedDate, ...allMatchCodes]
       );
+      // Enforce 1 VN = 1 appointment per clinic
+      const seenDashKey = new Set();
+      for (const r of rawClinicOapps) {
+        const canonC = oappCodeToCanon.get(String(r.oapp_cln || '').trim()) || String(r.oapp_cln || '').trim();
+        const k = `${canonC}|${Number(r.vn || 0) > 0 ? `VN:${r.vn}` : `ID:${r.id}`}`;
+        if (seenDashKey.has(k)) continue;
+        seenDashKey.add(k);
+        clinicOapps.push(r);
+      }
     }
 
     // Fetch attached LAB (7xxx), XRAY (8xxx), PRCD (2xxx) orders for these HNs on requestedDate
@@ -473,18 +484,25 @@ export default async function dashboardRoutes(fastify) {
       ? "DATE_FORMAT(fudate, '%Y-%m-%d')"
       : "DATE_FORMAT(fudate, '%Y-%m')";
 
+    const normClnExpr = `CASE
+      WHEN LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '7' THEN '7'
+      WHEN LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '8' THEN '8'
+      ELSE TRIM(cln)
+    END`;
+    const apptUnitExpr = "CONCAT(DATE_FORMAT(fudate,'%Y-%m-%d'), ':', IF(vn > 0, vn, id))";
+
     const [aggRows, holRows] = await Promise.all([
       query(
         `SELECT ${bucketExpr} AS bucket,
-                cln,
+                ${normClnExpr} AS cln,
                 TRIM(COALESCE(dct, '')) AS dct_code,
-                COUNT(*) AS total,
-                SUM(CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN 1 ELSE 0 END) AS slot_cnt,
-                SUM(CASE WHEN slot_id IS NULL OR slot_id = 0 THEN 1 ELSE 0 END) AS normal_cnt,
-                SUM(CASE WHEN fuok = 1 THEN 1 ELSE 0 END) AS arrived_cnt
+                COUNT(DISTINCT ${apptUnitExpr}) AS total,
+                COUNT(DISTINCT CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN ${apptUnitExpr} END) AS slot_cnt,
+                COUNT(DISTINCT CASE WHEN slot_id IS NULL OR slot_id = 0 THEN ${apptUnitExpr} END) AS normal_cnt,
+                COUNT(DISTINCT CASE WHEN fuok = 1 THEN ${apptUnitExpr} END) AS arrived_cnt
          FROM oapp
          WHERE ${where.join(' AND ')}
-         GROUP BY bucket, cln, dct_code`,
+         GROUP BY bucket, ${normClnExpr}, dct_code`,
         params
       ),
       view === 'daily'

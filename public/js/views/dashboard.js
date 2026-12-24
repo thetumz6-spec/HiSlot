@@ -323,7 +323,7 @@ export async function renderDashboardView(container, appCtx) {
             const d = c.getRow().getData();
             return d.slot_id
               ? `<span class="badge badge-primary">${escapeHtml(c.getValue())}</span>`
-              : `<span class="badge badge-neutral">${escapeHtml(c.getValue())}</span>`;
+              : `<span class="badge badge-normal-white">นัดปกติ</span>`;
           },
         },
         {
@@ -363,7 +363,7 @@ export async function renderDashboardView(container, appCtx) {
             if (getAppointmentRowClass(d) === 'appt-row-overdue') return '<span class="badge badge-danger">ไม่มาตามนัด</span>';
             return d.slot_id
               ? '<span class="badge badge-success">นัด Slot</span>'
-              : '<span class="badge badge-warning">รอนัด</span>';
+              : '<span class="badge badge-normal-white">นัดปกติ</span>';
           },
         },
         {
