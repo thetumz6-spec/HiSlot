@@ -1466,6 +1466,59 @@ html[data-font-scale="200"] .booking-split {
   border-radius: var(--radius-md);
   margin-bottom: 0.9rem;
 }
+.day-countdown-hero {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.35rem 1rem;
+  margin: 0 auto;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.28);
+  flex-shrink: 0;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.day-countdown-hero.is-today {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  box-shadow: 0 3px 10px rgba(5, 150, 105, 0.28);
+}
+.day-countdown-hero.is-past {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.25);
+}
+.day-countdown-num {
+  font-size: 1.55rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.day-countdown-sub {
+  font-size: 0.95rem;
+  font-weight: 700;
+  opacity: 0.94;
+  white-space: nowrap;
+}
+.day-countdown-inline {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%);
+  white-space: nowrap;
+}
+.day-countdown-inline.is-today {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+}
+.day-countdown-inline.is-past {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+}
 .day-hero-date {
   font-size: 1.08rem;
   font-weight: 800;
@@ -1526,10 +1579,66 @@ html[data-font-scale="200"] .booking-split {
   white-space: nowrap;
 }
 .day-patients-table td {
-  padding: 0.4rem 0.65rem;
+  padding: 0.4rem 0.55rem;
   border-bottom: 1px solid #f1f5f9;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 175px;
   vertical-align: middle;
+}
+.day-patients-table td:has(.action-icon-group),
+.day-patients-table td:has(button) {
+  max-width: none;
+  overflow: visible;
+}
+/* Global Drag-to-Scroll & Instant Cell Tooltip for ALL tables */
+.tabulator-tableholder,
+.cockpit-table-scroll,
+.cockpit-basket-scroll {
+  cursor: grab;
+}
+.tabulator-tableholder button,
+.tabulator-tableholder a,
+.cockpit-table-scroll button,
+.cockpit-table-scroll a,
+.cockpit-basket-scroll button {
+  cursor: pointer;
+}
+body.is-table-dragging,
+body.is-table-dragging *,
+.is-table-dragging {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.tabulator .tabulator-cell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.table-cell-tooltip {
+  position: fixed;
+  z-index: 99999;
+  max-width: 380px;
+  padding: 0.45rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.45;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.35);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  pointer-events: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.1s ease, transform 0.1s ease;
+}
+.table-cell-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 .day-patients-table th.col-fit,
 .day-patients-table td.col-fit {

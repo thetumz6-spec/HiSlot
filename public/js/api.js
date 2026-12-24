@@ -325,3 +325,218 @@ export function renderSlotBlocksHtml(bookedCount, maxQuota) {
     </div>
   `;
 }
+
+/**
+ * Global Table UX Enhancer (auto-initialized once per page):
+ *  1) Click-and-drag panning (horizontal & vertical) on ALL tables (Tabulator + HTML <table>).
+ *  2) Instant floating hover tooltip when hovering truncated/compact table cells.
+ */
+function initGlobalTableUX() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.__hislotGlobalTableUxBound) return;
+  window.__hislotGlobalTableUxBound = true;
+
+  // ---------- 1) Drag-to-scroll on ALL tables ----------
+  let dragState = null;
+  let suppressNextClickUntil = 0;
+
+  function findScrollableAncestor(startEl) {
+    let el = startEl;
+    let fallback = null;
+    while (el && el !== document.body && el !== document.documentElement) {
+      const style = window.getComputedStyle(el);
+      const ox = style.overflowX;
+      const oy = style.overflowY;
+      const canX = (ox === 'auto' || ox === 'scroll' || ox === 'overlay');
+      const canY = (oy === 'auto' || oy === 'scroll' || oy === 'overlay');
+      if (canX || canY) {
+        if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+          return el;
+        }
+        if (!fallback) fallback = el;
+      }
+      el = el.parentElement;
+    }
+    return fallback;
+  }
+
+  const endDrag = () => {
+    if (!dragState) return;
+    const { scroller, dragged } = dragState;
+    scroller?.classList.remove('is-table-dragging');
+    document.body.classList.remove('is-table-dragging');
+    if (dragged) {
+      suppressNextClickUntil = Date.now() + 180;
+    }
+    dragState = null;
+  };
+
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('button, a, input, select, textarea, label, .tabulator-col-resize-handle, .tabulator-header')) {
+      return;
+    }
+    const holder = e.target.closest('.tabulator-tableholder');
+    let scroller = null;
+    if (holder) {
+      scroller = holder;
+    } else {
+      const tbl = e.target.closest('table');
+      if (!tbl) return;
+      scroller = findScrollableAncestor(tbl.parentElement);
+    }
+    if (!scroller) return;
+
+    dragState = {
+      scroller,
+      startX: e.clientX,
+      startY: e.clientY,
+      startScrollLeft: scroller.scrollLeft,
+      startScrollTop: scroller.scrollTop,
+      dragged: false,
+    };
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!dragState) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.dragged) {
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      dragState.dragged = true;
+      dragState.scroller.classList.add('is-table-dragging');
+      document.body.classList.add('is-table-dragging');
+      hideTooltip();
+    }
+    dragState.scroller.scrollLeft = dragState.startScrollLeft - dx;
+    dragState.scroller.scrollTop = dragState.startScrollTop - dy;
+  });
+
+  document.addEventListener('mouseup', endDrag);
+  window.addEventListener('blur', endDrag);
+
+  document.addEventListener('click', (e) => {
+    if (Date.now() < suppressNextClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // ---------- 2) Instant Hover Tooltip for truncated/compact table cells ----------
+  let tipEl = null;
+  let activeHoverCell = null;
+  let stashedTitleEl = null;
+
+  function ensureTipEl() {
+    if (!tipEl || !document.body.contains(tipEl)) {
+      tipEl = document.createElement('div');
+      tipEl.className = 'table-cell-tooltip';
+      tipEl.setAttribute('role', 'tooltip');
+      document.body.appendChild(tipEl);
+    }
+    return tipEl;
+  }
+
+  function restoreStashedTitle() {
+    if (stashedTitleEl && stashedTitleEl.dataset.hislotOrigTitle !== undefined) {
+      stashedTitleEl.setAttribute('title', stashedTitleEl.dataset.hislotOrigTitle);
+      delete stashedTitleEl.dataset.hislotOrigTitle;
+    }
+    stashedTitleEl = null;
+  }
+
+  function hideTooltip() {
+    restoreStashedTitle();
+    activeHoverCell = null;
+    if (tipEl) tipEl.classList.remove('is-visible');
+  }
+
+  function positionTooltip(clientX, clientY) {
+    if (!tipEl || !tipEl.classList.contains('is-visible')) return;
+    const pad = 12;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = tipEl.getBoundingClientRect();
+    let left = clientX + 14;
+    let top = clientY + 16;
+    if (left + rect.width + pad > vw) left = Math.max(pad, clientX - rect.width - 14);
+    if (top + rect.height + pad > vh) top = Math.max(pad, clientY - rect.height - 14);
+    tipEl.style.left = `${left}px`;
+    tipEl.style.top = `${top}px`;
+  }
+
+  function isElementTruncated(el) {
+    if (!el) return false;
+    return el.scrollWidth > el.clientWidth + 1;
+  }
+
+  function extractCellTooltip(cell, target) {
+    // Skip action icon buttons (keep their own native tooltips)
+    if (target.closest('button, a, input, select')) return { text: '', titleHost: null };
+    if (cell.querySelector('.action-icon-group') && !cell.innerText.trim()) {
+      return { text: '', titleHost: null };
+    }
+
+    const titledChild = target.closest('[title]');
+    const titleHost = (titledChild && cell.contains(titledChild))
+      ? titledChild
+      : (cell.hasAttribute('title') ? cell : null);
+    const explicitTitle = titleHost ? String(titleHost.getAttribute('title') || '').trim() : '';
+
+    const ellipsisChild = cell.querySelector('.cell-ellipsis, .cell-nowrap, span');
+    const truncated = isElementTruncated(cell) || isElementTruncated(ellipsisChild);
+
+    if (explicitTitle) {
+      return { text: explicitTitle, titleHost };
+    }
+    if (truncated) {
+      const raw = String(cell.innerText || '').replace(/\s+/g, ' ').trim();
+      if (raw && raw !== '-') return { text: raw, titleHost: null };
+    }
+    return { text: '', titleHost: null };
+  }
+
+  document.addEventListener('mouseover', (e) => {
+    if (dragState?.dragged) return;
+    const cell = e.target.closest('.tabulator-cell, table td');
+    if (!cell) {
+      if (activeHoverCell) hideTooltip();
+      return;
+    }
+    const { text, titleHost } = extractCellTooltip(cell, e.target);
+    if (!text) {
+      if (activeHoverCell) hideTooltip();
+      return;
+    }
+
+    restoreStashedTitle();
+    if (titleHost) {
+      titleHost.dataset.hislotOrigTitle = text;
+      titleHost.removeAttribute('title');
+      stashedTitleEl = titleHost;
+    }
+    activeHoverCell = cell;
+    const el = ensureTipEl();
+    el.textContent = text;
+    el.classList.add('is-visible');
+    positionTooltip(e.clientX, e.clientY);
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (activeHoverCell && tipEl?.classList.contains('is-visible')) {
+      positionTooltip(e.clientX, e.clientY);
+    }
+  });
+
+  document.addEventListener('mouseout', (e) => {
+    if (!activeHoverCell) return;
+    const nextCell = e.relatedTarget?.closest?.('.tabulator-cell, table td');
+    if (nextCell !== activeHoverCell) {
+      hideTooltip();
+    }
+  });
+
+  document.addEventListener('scroll', hideTooltip, true);
+}
+
+initGlobalTableUX();

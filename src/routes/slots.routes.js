@@ -194,9 +194,15 @@ export default async function slotsRoutes(fastify) {
     try {
       await conn.beginTransaction();
       for (const targetCln of targetClinics) {
+        // Capture existing slot_setup rows before replacing so existing oapp.slot_id can be remapped safely
+        const oldSlots = await conn.query(
+          'SELECT id, futime_int, is_break FROM slot_setup WHERE BINARY cln = ?',
+          [targetCln]
+        );
         await conn.query('DELETE FROM slot_setup WHERE BINARY cln = ?', [targetCln]);
+        const newNonBreakSlots = [];
         for (const s of generated) {
-          await conn.query(
+          const [ins] = await conn.query(
             `INSERT INTO slot_setup
               (cln, slot_no, slot_label, start_time, end_time, futime_int, max_quota, is_break,
                allow_lab, lab_times, allow_xray, xray_before_mins, note_template, print_instruction,
@@ -222,6 +228,27 @@ export default async function slotsRoutes(fastify) {
               request.user.dct,
             ]
           );
+          if (!s.is_break && ins?.insertId) {
+            newNonBreakSlots.push({ id: Number(ins.insertId), futime_int: Number(s.futime_int) });
+          }
+        }
+        // Remap existing oapp rows pointing to old slot_setup IDs to the matching new slot_setup ID
+        if (oldSlots[0]?.length && newNonBreakSlots.length) {
+          for (const old of oldSlots[0]) {
+            if (old.is_break) continue;
+            const oldFt = Number(old.futime_int || 0);
+            const matchedNew =
+              newNonBreakSlots.find(ns => ns.futime_int === oldFt) ||
+              newNonBreakSlots.reduce((best, ns) =>
+                Math.abs(ns.futime_int - oldFt) < Math.abs(best.futime_int - oldFt) ? ns : best
+              , newNonBreakSlots[0]);
+            if (matchedNew) {
+              await conn.query(
+                'UPDATE oapp SET slot_id = ? WHERE slot_id = ?',
+                [matchedNew.id, Number(old.id)]
+              );
+            }
+          }
         }
       }
       await conn.commit();
@@ -401,11 +428,24 @@ export default async function slotsRoutes(fastify) {
       if (hhmm) labTimeCounts[hhmm] = (labTimeCounts[hhmm] || 0) + Number(r.patient_cnt || 0);
     }
 
-    // Count booked per slot (strictly by slot_id)
+    // Count booked per slot (by active slot_id, with fallback to matching futime_int if slot_id was orphaned by re-generation)
+    const activeNonBreakSlots = slots.filter(s => !s.is_break);
+    const activeSlotIds = new Set(activeNonBreakSlots.map(s => Number(s.id)));
+    const slotIdByFutime = new Map();
+    for (const s of activeNonBreakSlots) {
+      const ft = Number(s.futime_int || 0);
+      if (ft > 0 && !slotIdByFutime.has(ft)) slotIdByFutime.set(ft, Number(s.id));
+    }
+
     const countBySlotId = new Map();
     for (const row of oappRows) {
-      const sid = Number(row.slot_id);
-      if (sid > 0) {
+      let sid = Number(row.slot_id);
+      if (!activeSlotIds.has(sid)) {
+        const ft = Number(row.futime || 0);
+        const fallbackId = slotIdByFutime.get(ft);
+        if (fallbackId) sid = fallbackId;
+      }
+      if (sid > 0 && activeSlotIds.has(sid)) {
         countBySlotId.set(sid, (countBySlotId.get(sid) || 0) + 1);
       }
     }
@@ -598,6 +638,11 @@ export default async function slotsRoutes(fastify) {
     ]);
 
     const slotById = new Map(slotRows.map(s => [Number(s.id), s]));
+    const slotByFutime = new Map();
+    for (const s of slotRows) {
+      const ft = Number(s.futime_int || 0);
+      if (ft > 0 && !slotByFutime.has(ft)) slotByFutime.set(ft, s);
+    }
 
     // Check attached LAB/XRAY/PRCD counts for these patients on this date,
     // separating LABs attached to THIS clinic vs LABs attached to ANOTHER clinic
@@ -703,7 +748,7 @@ export default async function slotsRoutes(fastify) {
         };
         const ft = Number(r.futime || 0);
         const ftText = ft > 0 ? `${String(ft).padStart(4, '0').slice(0, 2)}:${String(ft).padStart(4, '0').slice(2, 4)}` : '-';
-        const matchedSlot = r.slot_id ? slotById.get(Number(r.slot_id)) : null;
+        const matchedSlot = (r.slot_id ? slotById.get(Number(r.slot_id)) : null) || (ft > 0 ? slotByFutime.get(ft) : null);
         return {
           id: r.id,
           hn: r.hn,

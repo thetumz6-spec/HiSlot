@@ -63,6 +63,35 @@ function getTodayYmdLocal() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function calcAppointmentDayDiff(fromYmd, toYmd) {
+  const f = String(fromYmd || '').slice(0, 10);
+  const t = String(toYmd || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || !/^\d{4}-\d{2}-\d{2}$/.test(t)) return null;
+  const [fy, fm, fd] = f.split('-').map(Number);
+  const [ty, tm, td] = t.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
+}
+
+function formatDayDiffBreakdown(diff) {
+  if (diff === null || diff === undefined) return { main: '', sub: '', tone: 'future' };
+  if (diff === 0) return { main: 'วันนี้', sub: '0 วัน', tone: 'today' };
+  if (diff < 0) {
+    const abs = Math.abs(diff);
+    return { main: `ผ่านมา ${abs} วัน`, sub: '', tone: 'past' };
+  }
+  let sub = '';
+  if (diff >= 30) {
+    const months = Math.floor(diff / 30);
+    const rem = diff % 30;
+    sub = rem > 0 ? `${months} เดือน ${rem} วัน` : `${months} เดือน`;
+  } else if (diff >= 7) {
+    const weeks = Math.floor(diff / 7);
+    const rem = diff % 7;
+    sub = rem > 0 ? `${weeks} สัปดาห์ ${rem} วัน` : `${weeks} สัปดาห์`;
+  }
+  return { main: `${diff} วัน`, sub, tone: 'future' };
+}
+
 function shiftMonthStr(ym, deltaMonths) {
   const [y, m] = ym.split('-').map(Number);
   const dt = new Date(y, m - 1 + deltaMonths, 1);
@@ -188,6 +217,8 @@ export async function mountBookingWidget(container, options = {}) {
     initialOwnCln: '',
     resolvedClinicLabel: initialCln || '',
     resolvedDctText: initialDct || '',
+    resolvedDctTitle: initialDct || '',
+    dctResolveCache: new Map(),
     selectedDate: '',
     calStartMonth: initialStartMonth,
     calQuarterOffset: 0,
@@ -334,6 +365,7 @@ export async function mountBookingWidget(container, options = {}) {
                     <div id="bw-day-hero-date" class="day-hero-date">กรุณาจิ้มเลือกวันที่จากปฏิทินด้านซ้าย</div>
                     <div id="bw-day-hero-sub" class="text-sm text-muted">คลิกที่ Slot เพื่อเลือกเวลาและดูรายชื่อคนไข้ใน Slot นั้น</div>
                   </div>
+                  <div id="bw-day-countdown" class="day-countdown-hero hidden" aria-live="polite"></div>
                   <div id="bw-day-mini-kpis" class="day-mini-kpis"></div>
                 </div>
 
@@ -2472,6 +2504,21 @@ export async function mountBookingWidget(container, options = {}) {
       const clinicName = data.clinic?.clinic_name || cln;
 
       root.querySelector('#bw-day-hero-date').textContent = formatThaiDate(date, true);
+      const countdownEl = root.querySelector('#bw-day-countdown');
+      if (countdownEl) {
+        const diffDays = calcAppointmentDayDiff(todayYmd, date);
+        if (diffDays !== null) {
+          const info = formatDayDiffBreakdown(diffDays);
+          countdownEl.className = `day-countdown-hero is-${info.tone}`;
+          countdownEl.title = `นับจากวันนี้ (${formatThaiDate(todayYmd)}) จนถึงวันที่นัด (${formatThaiDate(date)}) = ${diffDays} วัน`;
+          countdownEl.innerHTML = `
+            <span class="day-countdown-num">${escapeHtml(info.main)}</span>${info.sub ? `<span class="day-countdown-sub">(${escapeHtml(info.sub)})</span>` : ''}
+          `;
+        } else {
+          countdownEl.className = 'day-countdown-hero hidden';
+          countdownEl.innerHTML = '';
+        }
+      }
       renderDateConflictBanner(date);
       const mockBadge = state.mockDayData
         ? ' <span class="badge badge-warning">โหมดข้อมูลจำลอง (Mock Data)</span>'
@@ -2932,7 +2979,18 @@ export async function mountBookingWidget(container, options = {}) {
       const card = root.querySelector('#bw-patient-card');
       card.classList.remove('hidden');
       const clinicLabel = state.resolvedClinicLabel || elCln.value || '';
-      const dctLabel = state.resolvedDctText || initialDct || '';
+      const effectiveDct = String(initialDct || data.visit?.dct || currentUser?.dct || '').trim();
+      if (effectiveDct) {
+        await resolveBannerDct(effectiveDct);
+      } else if (currentUser?.fullName) {
+        state.resolvedDctText = currentUser.fullName;
+        state.resolvedDctTitle = currentUser.fullName;
+      } else {
+        state.resolvedDctText = '';
+        state.resolvedDctTitle = '';
+      }
+      const dctLabel = state.resolvedDctText || '';
+      const dctTitle = state.resolvedDctTitle || dctLabel;
       const allAppts3m = data.upcomingAppointments || [];
       const upcomingOnly = allAppts3m.filter(r => String(r.fudate || '') >= todayYmd);
       state.patientAllAppointments = allAppts3m;
@@ -2949,7 +3007,7 @@ export async function mountBookingWidget(container, options = {}) {
               | สิทธิ: <strong style="color:#fff;">${escapeHtml(data.patient.pttypeName)}</strong>
               ${data.visit ? ` | VN ${escapeHtml(data.visit.vn)}` : ''}
               ${(hideAllPatientInputs && clinicLabel) ? ` | คลินิก: <strong id="bw-banner-cln" style="color:#7dd3fc;">${escapeHtml(clinicLabel)}</strong>` : ''}
-              ${(hideAllPatientInputs && lockDct) ? ` | ผู้นัด: <strong id="bw-banner-dct" style="color:#7dd3fc;">${escapeHtml(dctLabel)}</strong>` : ''}
+              ${dctLabel ? ` | ผู้นัด: <strong id="bw-banner-dct" style="color:#7dd3fc;" title="${escapeHtml(dctTitle)}">${escapeHtml(dctLabel)}</strong>` : ''}
             </span>
           </div>
           <div style="flex-shrink:0;">
@@ -3691,12 +3749,12 @@ export async function mountBookingWidget(container, options = {}) {
           formatter: c => `<span class="font-mono cell-nowrap">${escapeHtml(c.getValue() || '-')}</span>`,
         },
         {
-          title: 'คลินิก', field: 'clinicName',
+          title: 'คลินิก', field: 'clinicName', width: 135, maxWidth: 155,
           formatter: c => {
             const d = c.getRow().getData();
             const name = d.clinicName || d.cln || '-';
             const full = `${name} (${d.cln})`;
-            return `<span class="cell-nowrap" title="${escapeHtml(full)}"><strong>${escapeHtml(name)}</strong> <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(d.cln)})</span></span>`;
+            return `<span class="cell-ellipsis" title="${escapeHtml(full)}"><strong>${escapeHtml(name)}</strong> <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(d.cln)})</span></span>`;
           },
         },
         {
@@ -3707,12 +3765,12 @@ export async function mountBookingWidget(container, options = {}) {
           },
         },
         {
-          title: 'ผู้นัด', field: 'dctName',
+          title: 'ผู้นัด', field: 'dctName', width: 110, maxWidth: 130,
           formatter: c => {
             const d = c.getRow().getData();
             const label = d.dctName || d.dct || '-';
             const tip = d.dctFullTitle || d.dct || '';
-            return `<span class="cell-nowrap" title="${escapeHtml(tip)}">${escapeHtml(label)}</span>`;
+            return `<span class="cell-ellipsis" title="${escapeHtml(tip)}">${escapeHtml(label)}</span>`;
           },
         },
         {
@@ -3828,19 +3886,51 @@ export async function mountBookingWidget(container, options = {}) {
     });
   }
 
-  // Resolve dct display name if passed via GET URL
-  if (lockDct) {
-    api(`/api/master/resolve-dct?dct=${encodeURIComponent(initialDct)}`).then(res => {
-      if (res?.displayText) {
-        state.resolvedDctText = res.displayText;
-        const dctTxt = root.querySelector('#bw-dct-text');
-        const dctBox = root.querySelector('#bw-dct-label');
-        const bannerDct = root.querySelector('#bw-banner-dct');
-        if (dctTxt) dctTxt.textContent = res.displayText;
-        if (dctBox) dctBox.title = res.displayText;
-        if (bannerDct) bannerDct.textContent = res.displayText;
+  function formatDctBannerDisplay(res, fallbackCode = '') {
+    if (!res) return fallbackCode || '';
+    const nurse = String(res.nurseName || '').trim();
+    const doc = String(res.doctorName || '').trim();
+    if (nurse && doc) {
+      return nurse === doc ? doc : `${nurse} / ${doc}`;
+    }
+    if (doc) return doc;
+    if (nurse) return nurse;
+    return String(res.displayText || fallbackCode || '').trim();
+  }
+
+  async function resolveBannerDct(dctCode) {
+    const code = String(dctCode || '').trim();
+    if (!code) return '';
+    try {
+      let res = state.dctResolveCache.get(code);
+      if (!res) {
+        res = await api(`/api/master/resolve-dct?dct=${encodeURIComponent(code)}`);
+        state.dctResolveCache.set(code, res);
       }
-    }).catch(() => {});
+      const display = formatDctBannerDisplay(res, code);
+      const title = res?.displayText || display;
+      state.resolvedDctText = display;
+      state.resolvedDctTitle = title;
+      const dctTxt = root.querySelector('#bw-dct-text');
+      const dctBox = root.querySelector('#bw-dct-label');
+      const bannerDct = root.querySelector('#bw-banner-dct');
+      if (dctTxt) dctTxt.textContent = display;
+      if (dctBox) dctBox.title = title;
+      if (bannerDct) {
+        bannerDct.textContent = display;
+        bannerDct.title = title;
+      }
+      return display;
+    } catch {
+      state.resolvedDctText = code;
+      state.resolvedDctTitle = code;
+      return code;
+    }
+  }
+
+  // Pre-resolve dct display name if passed via GET URL
+  if (lockDct) {
+    resolveBannerDct(initialDct);
   }
 
   // Cockpit Center Tab Switcher (Day Patients vs Patient All Appointments)
@@ -4267,7 +4357,15 @@ export async function mountBookingWidget(container, options = {}) {
               </div>
               <div>
                 <div class="text-sm text-muted">วันที่นัด</div>
-                <div><strong style="color:#0369a1;">${escapeHtml(formatThaiDate(dateYmd, true))}</strong></div>
+                <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                  <strong style="color:#0369a1;">${escapeHtml(formatThaiDate(dateYmd, true))}</strong>
+                  ${(() => {
+                    const d = calcAppointmentDayDiff(todayYmd, dateYmd);
+                    if (d === null) return '';
+                    const info = formatDayDiffBreakdown(d);
+                    return `<span class="day-countdown-inline is-${info.tone}">${escapeHtml(info.main)}${d >= 7 ? ` (${escapeHtml(info.sub)})` : ''}</span>`;
+                  })()}
+                </div>
               </div>
               <div>
                 <div class="text-sm text-muted">จำนวนรายการ</div>
