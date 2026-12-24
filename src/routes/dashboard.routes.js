@@ -1095,7 +1095,9 @@ export default async function dashboardRoutes(fastify) {
       : null;
     const canonTargetCln = clnFilter === 'ALL' ? 'ALL' : (matchedTarget ? matchedTarget.cln : canonicalizeCln(clnFilter));
 
-    // Fetch all clinic appointments + LAB (7xxx) rows for (hn, fudate) pairs that have >= 2 distinct clinics
+    // Fetch all clinic appointments + LAB (7xxx) rows for (hn, fudate) pairs that either:
+    // 1) have >= 2 distinct clinic appointments on the same day, OR
+    // 2) have the SAME vn ordering the SAME LAB code (7xxx) >= 2 times on the same fudate
     const rawRows = await query(
       `SELECT o.id, o.vn, o.hn,
               DATE_FORMAT(o.fudate, '%Y-%m-%d') AS fudate,
@@ -1111,6 +1113,14 @@ export default async function dashboardRoutes(fastify) {
            AND NOT (LENGTH(cln) >= 2 AND LEFT(cln, 1) IN ('7','8','2'))
          GROUP BY hn, fudate
          HAVING COUNT(DISTINCT cln) >= 2
+         UNION
+         SELECT DISTINCT hn, fudate
+         FROM oapp
+         WHERE fudate BETWEEN ? AND ?
+           AND LENGTH(cln) >= 2 AND LEFT(cln, 1) = '7'
+           AND vn > 0
+         GROUP BY hn, fudate, vn, cln
+         HAVING COUNT(*) >= 2
        ) mc ON mc.hn = o.hn AND mc.fudate = o.fudate
        LEFT JOIN slot_setup ss ON ss.id = o.slot_id
        LEFT JOIN ovst ov ON ov.vn = o.vn AND o.vn > 0
@@ -1120,7 +1130,7 @@ export default async function dashboardRoutes(fastify) {
            OR (LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) = '7')
          )
        ORDER BY o.fudate DESC, o.hn ASC, o.futime ASC, o.id ASC`,
-      [startDate, endDate, startDate, endDate]
+      [startDate, endDate, startDate, endDate, startDate, endDate]
     );
 
     // Collect unresolved clinic codes, HNs, and dct codes for batch resolution
@@ -1208,6 +1218,7 @@ export default async function dashboardRoutes(fastify) {
 
     let totalMultiClinicCases = 0;
     let totalWithLabCases = 0;
+    let totalSameVnDupLabCases = 0;
     let totalCrossClinicCases = 0;
     let totalUnlinkedLabCases = 0;
     let totalMatchedCases = 0;
@@ -1217,26 +1228,56 @@ export default async function dashboardRoutes(fastify) {
     const allEvaluatedCases = [];
 
     for (const grp of pairMap.values()) {
-      // Ensure truly >= 2 distinct canonical clinics
       const distinctClinicCodes = [...new Set(grp.clinicAppts.map(a => a.cln).filter(Boolean))];
-      if (distinctClinicCodes.length < 2) continue;
+      const isMultiClinic = distinctClinicCodes.length >= 2;
+
+      // Detect exact SAME vn ordering the SAME LAB code (7xxx) >= 2 times on this fudate
+      const vnLabCodeCounts = new Map(); // `${vn}|${labCln}` -> { vn, cln, name, count }
+      const labCodeAcrossVn = new Map(); // labCln -> Set(vn)
+      for (const lr of grp.labRows) {
+        const lVn = Number(lr.vn || 0);
+        const lCln = String(lr.cln || '').trim();
+        const lName = String(lr.dscrptn || lCln).trim();
+        if (lVn > 0 && lCln) {
+          const vk = `${lVn}|${lCln}`;
+          if (!vnLabCodeCounts.has(vk)) {
+            vnLabCodeCounts.set(vk, { vn: lVn, cln: lCln, name: lName, count: 0 });
+          }
+          vnLabCodeCounts.get(vk).count += 1;
+          if (!labCodeAcrossVn.has(lCln)) labCodeAcrossVn.set(lCln, new Set());
+          labCodeAcrossVn.get(lCln).add(lVn);
+        }
+      }
+      const sameVnDupLabs = [...vnLabCodeCounts.values()].filter(x => x.count >= 2);
+      const sameVnDupKeySet = new Set(sameVnDupLabs.map(x => `${x.vn}|${x.cln}`));
+      const hasSameVnDupLab = sameVnDupLabs.length > 0;
+
+      if (!isMultiClinic && !hasSameVnDupLab) continue;
 
       // Filter by target clinic if specified
-      if (canonTargetCln !== 'ALL' && !distinctClinicCodes.includes(canonTargetCln)) continue;
+      if (canonTargetCln !== 'ALL') {
+        const hasTargetClinicAppt = distinctClinicCodes.includes(canonTargetCln);
+        const hasTargetLabOwner = grp.labRows.some(lr =>
+          canonicalizeCln(lr.slot_cln) === canonTargetCln || canonicalizeCln(lr.visit_cln) === canonTargetCln
+        );
+        if (!hasTargetClinicAppt && !hasTargetLabOwner) continue;
+      }
 
-      totalMultiClinicCases++;
+      if (isMultiClinic) totalMultiClinicCases++;
       if (!grp.labRows.length) continue;
       totalWithLabCases++;
 
       // Map vn -> distinct clinic codes on this same (hn, fudate)
       const vnToClinics = new Map();
+      const clinicVnSet = new Set();
       for (const ca of grp.clinicAppts) {
         if (!ca.vn) continue;
+        clinicVnSet.add(ca.vn);
         if (!vnToClinics.has(ca.vn)) vnToClinics.set(ca.vn, new Set());
         vnToClinics.get(ca.vn).add(ca.cln);
       }
 
-      // Resolve each LAB row's actual owner clinic & source
+      // Resolve each LAB row's actual owner clinic, VN, and duplicate-in-same-VN flag
       const resolvedLabs = grp.labRows.map(lr => {
         const slotCln = canonicalizeCln(lr.slot_cln);
         const visitCln = canonicalizeCln(lr.visit_cln);
@@ -1260,9 +1301,14 @@ export default async function dashboardRoutes(fastify) {
         const isHiSlot = String(lr.comname || '').trim() === 'HiSlot-Web';
         const dctCode = String(lr.dct || '').trim();
         const dctInfo = dctMap.get(dctCode);
+        const labClnStr = String(lr.cln || '').trim();
+        const isSameVnDup = lrVn > 0 && sameVnDupKeySet.has(`${lrVn}|${labClnStr}`);
+        const matchesClinicVn = lrVn > 0 && clinicVnSet.has(lrVn);
+
         return {
           id: lr.id,
-          cln: String(lr.cln || '').trim(),
+          vn: lrVn,
+          cln: labClnStr,
           name: String(lr.dscrptn || lr.cln || '').trim(),
           futimeText: intToTimeStr(lr.futime) || '-',
           slot_id: lr.slot_id ? Number(lr.slot_id) : null,
@@ -1276,8 +1322,19 @@ export default async function dashboardRoutes(fastify) {
           dct: dctCode,
           dctName: dctInfo ? dctInfo.short : (dctCode || '-'),
           dctFullTitle: dctInfo ? dctInfo.full : (dctCode || '-'),
+          isSameVnDup,
+          matchesClinicVn,
         };
       });
+
+      // Check VN relationship across clinic appointments & LAB orders
+      const distinctLabVns = [...new Set(resolvedLabs.map(l => l.vn).filter(v => v > 0))];
+      const allVnsInCase = [...new Set([...clinicVnSet, ...distinctLabVns])];
+      const vnRelation = hasSameVnDupLab
+        ? 'same_vn_dup'
+        : (allVnsInCase.length === 1 && distinctLabVns.length === 1)
+          ? 'same_vn'
+          : (allVnsInCase.length >= 2 ? 'diff_vn' : 'unknown');
 
       // Apply source filter (hislot vs legacy) on case level
       const hasHiSlotLab = resolvedLabs.some(l => l.isHiSlot);
@@ -1285,19 +1342,28 @@ export default async function dashboardRoutes(fastify) {
       if (sourceFilter === 'hislot' && !hasHiSlotLab) continue;
       if (sourceFilter === 'legacy' && !hasLegacyLab) continue;
 
-      // Classify case status
+      // Classify case status (priority: same_vn_dup_lab > cross_clinic > unlinked_lab > matched)
       let status = 'matched';
       let reason = 'ลง LAB ตรงคลินิก';
       const flaggedOwnerClinics = new Set();
 
-      if (canonTargetCln !== 'ALL') {
+      if (hasSameVnDupLab) {
+        status = 'same_vn_dup_lab';
+        const dupSummary = sameVnDupLabs
+          .slice(0, 3)
+          .map(x => `VN ${x.vn}: ${x.name} (${x.count} ครั้ง)`)
+          .join(', ');
+        reason = `VN เดียวกันสั่ง LAB ซ้ำในวันเดียวกัน — ${dupSummary}`;
+        resolvedLabs.filter(l => l.isSameVnDup && l.ownerCln).forEach(l => flaggedOwnerClinics.add(l.ownerCln));
+      } else if (canonTargetCln !== 'ALL') {
         const crossLabs = resolvedLabs.filter(l => l.ownerCln && l.ownerCln !== canonTargetCln);
         const unlinkedLabs = resolvedLabs.filter(l => !l.slot_id || !l.ownerCln);
         if (crossLabs.length > 0) {
           status = 'cross_clinic';
           crossLabs.forEach(l => flaggedOwnerClinics.add(l.ownerCln));
           const wrongNames = [...flaggedOwnerClinics].map(getClinicName).join(', ');
-          reason = `มีนัด ${getClinicName(canonTargetCln)} แต่ LAB ลงที่ ${wrongNames}`;
+          const vnTag = vnRelation === 'same_vn' ? ' (VN เดียวกัน)' : (vnRelation === 'diff_vn' ? ' (คนละ VN)' : '');
+          reason = `มีนัด ${getClinicName(canonTargetCln)} แต่ LAB ลงที่ ${wrongNames}${vnTag}`;
         } else if (unlinkedLabs.length > 0) {
           status = 'unlinked_lab';
           reason = 'มี LAB ที่ไม่ได้ผูก Slot (ลงจาก HI เดิม)';
@@ -1310,28 +1376,38 @@ export default async function dashboardRoutes(fastify) {
           : [];
         const distinctOwners = [...new Set(resolvedLabs.map(l => l.ownerCln).filter(Boolean))];
         const unlinkedLabs = resolvedLabs.filter(l => !l.slot_id);
+        const vnTag = vnRelation === 'same_vn' ? ' (VN เดียวกัน)' : (vnRelation === 'diff_vn' ? ' (คนละ VN)' : '');
 
         if (medCrossLabs.length > 0) {
           status = 'cross_clinic';
           medCrossLabs.forEach(l => flaggedOwnerClinics.add(l.ownerCln));
           const wrongNames = [...flaggedOwnerClinics].map(getClinicName).join(', ');
-          reason = `มีนัด ${getClinicName(medClnCode)} แต่ LAB ลงที่ ${wrongNames}`;
+          reason = `มีนัด ${getClinicName(medClnCode)} แต่ LAB ลงที่ ${wrongNames}${vnTag}`;
         } else if (slotVisitMismatch.length > 0) {
           status = 'cross_clinic';
           slotVisitMismatch.forEach(l => flaggedOwnerClinics.add(l.slotCln));
-          reason = `Visit (${getClinicName(slotVisitMismatch[0].visitCln)}) ไม่ตรงกับ Slot (${getClinicName(slotVisitMismatch[0].slotCln)})`;
+          reason = `Visit (${getClinicName(slotVisitMismatch[0].visitCln)}) ไม่ตรงกับ Slot (${getClinicName(slotVisitMismatch[0].slotCln)})${vnTag}`;
         } else if (distinctOwners.length >= 2) {
           status = 'cross_clinic';
           distinctOwners.forEach(c => flaggedOwnerClinics.add(c));
-          reason = `ลง LAB แยกหลายคลินิกในวันเดียว (${distinctOwners.map(getClinicName).join(', ')})`;
+          reason = `ลง LAB แยกหลายคลินิกในวันเดียว (${distinctOwners.map(getClinicName).join(', ')})${vnTag}`;
         } else if (unlinkedLabs.length > 0) {
           status = 'unlinked_lab';
           reason = 'มี LAB ที่ไม่ได้ผูก Slot (ลงจาก HI เดิม)';
         }
       }
 
-      if (status === 'cross_clinic') {
+      if (status === 'same_vn_dup_lab') {
+        totalSameVnDupLabCases++;
+      } else if (status === 'cross_clinic') {
         totalCrossClinicCases++;
+      } else if (status === 'unlinked_lab') {
+        totalUnlinkedLabCases++;
+      } else {
+        totalMatchedCases++;
+      }
+
+      if (status === 'same_vn_dup_lab' || status === 'cross_clinic') {
         for (const clnCode of flaggedOwnerClinics) {
           if (!wrongClinicAcc.has(clnCode)) {
             wrongClinicAcc.set(clnCode, { cln: clnCode, clinicName: getClinicName(clnCode), caseCount: 0, labCount: 0 });
@@ -1342,7 +1418,8 @@ export default async function dashboardRoutes(fastify) {
         }
         const seenDctInCase = new Set();
         for (const l of resolvedLabs) {
-          if (!flaggedOwnerClinics.has(l.ownerCln)) continue;
+          const isRelevantLab = status === 'same_vn_dup_lab' ? l.isSameVnDup : flaggedOwnerClinics.has(l.ownerCln);
+          if (!isRelevantLab) continue;
           const dk = l.dct || 'NONE';
           if (!recorderAcc.has(dk)) {
             recorderAcc.set(dk, { dct: dk, dctName: l.dctName, dctFullTitle: l.dctFullTitle, caseCount: 0, labCount: 0, clinics: new Set() });
@@ -1355,15 +1432,11 @@ export default async function dashboardRoutes(fastify) {
           ra.labCount += 1;
           if (l.ownerCln) ra.clinics.add(l.ownerClinicName);
         }
-      } else if (status === 'unlinked_lab') {
-        totalUnlinkedLabCases++;
-      } else {
-        totalMatchedCases++;
       }
 
       const matchesStatus =
         statusFilter === 'all' ||
-        (statusFilter === 'anomaly' && (status === 'cross_clinic' || status === 'unlinked_lab')) ||
+        (statusFilter === 'anomaly' && (status === 'same_vn_dup_lab' || status === 'cross_clinic' || status === 'unlinked_lab')) ||
         statusFilter === status;
 
       if (!matchesStatus) continue;
@@ -1384,9 +1457,13 @@ export default async function dashboardRoutes(fastify) {
         fudate: grp.fudate,
         status,
         reason,
+        vnRelation,
+        labVns: distinctLabVns,
+        sameVnDupLabs,
         primaryOappId: primaryAppt?.id || null,
         clinics: grp.clinicAppts.map(a => ({
           id: a.id,
+          vn: a.vn,
           cln: a.cln,
           clinicName: a.clinicName,
           futimeText: a.futimeText,
@@ -1394,6 +1471,7 @@ export default async function dashboardRoutes(fastify) {
         })),
         labs: resolvedLabs.map(l => ({
           id: l.id,
+          vn: l.vn,
           cln: l.cln,
           name: l.name,
           futimeText: l.futimeText,
@@ -1404,6 +1482,7 @@ export default async function dashboardRoutes(fastify) {
           sourceLabel: l.sourceLabel,
           dct: l.dct,
           dctName: l.dctName,
+          isSameVnDup: l.isSameVnDup,
         })),
         labOwnerClinics: labOwnerClinics.map(c => ({ cln: c, clinicName: getClinicName(c) })),
         labOwnerClnCodes: labOwnerClinics,
@@ -1443,6 +1522,7 @@ export default async function dashboardRoutes(fastify) {
       totals: {
         totalMultiClinicCases,
         totalWithLabCases,
+        totalSameVnDupLabCases,
         totalCrossClinicCases,
         totalUnlinkedLabCases,
         totalMatchedCases,

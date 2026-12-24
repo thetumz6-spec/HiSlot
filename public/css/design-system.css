@@ -2174,6 +2174,96 @@ tr.appt-row-past:hover,
 .exec-kpi-card.cross-warn { border-top-color: #d97706; }
 tr.exec-cross-row-danger td { background-color: #fff5f5 !important; }
 tr.exec-cross-row-warn td { background-color: #fffbeb !important; }
+
+/* Grouped LAB-by-Origin-Clinic cards inside Cross-Clinic LAB Audit table */
+.exec-lab-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.exec-lab-group-card {
+  border: 1px solid #e2e8f0;
+  border-left: 3.5px solid #94a3b8;
+  border-radius: 7px;
+  background: #f8fafc;
+  padding: 0.32rem 0.5rem;
+}
+.exec-lab-group-card.is-wrong {
+  background: #fef2f2;
+  border-color: #fecaca;
+  border-left-color: #dc2626;
+}
+.exec-lab-group-card.is-ok {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  border-left-color: #16a34a;
+}
+.exec-lab-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+  font-size: 0.76rem;
+}
+.exec-lab-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #0f172a;
+}
+.exec-lab-group-card.is-wrong .exec-lab-origin strong {
+  color: #b91c1c;
+}
+.exec-lab-group-card.is-ok .exec-lab-origin strong {
+  color: #15803d;
+}
+.exec-lab-origin-lbl {
+  color: #64748b;
+  font-weight: 500;
+}
+.exec-lab-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.71rem;
+  color: #64748b;
+}
+.exec-lab-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.exec-lab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.42rem;
+  border-radius: 5px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  font-size: 0.75rem;
+  color: #1e293b;
+}
+.exec-lab-chip-time {
+  font-size: 0.7rem;
+  color: #64748b;
+}
+.exec-lab-chip.is-dup {
+  background: #fee2e2;
+  border-color: #f87171;
+  color: #991b1b;
+  font-weight: 700;
+}
+.exec-lab-dup-tag {
+  font-size: 0.65rem;
+  background: #dc2626;
+  color: #fff;
+  padding: 0.02rem 0.28rem;
+  border-radius: 4px;
+}
 .exec-kpi-label {
   font-size: 0.8rem;
   font-weight: 700;
