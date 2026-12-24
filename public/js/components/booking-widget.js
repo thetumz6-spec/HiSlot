@@ -3749,7 +3749,7 @@ export async function mountBookingWidget(container, options = {}) {
           formatter: c => `<span class="font-mono cell-nowrap">${escapeHtml(c.getValue() || '-')}</span>`,
         },
         {
-          title: 'คลินิก', field: 'clinicName', width: 135, maxWidth: 155,
+          title: 'คลินิก', field: 'clinicName', width: 135, minWidth: 90,
           formatter: c => {
             const d = c.getRow().getData();
             const name = d.clinicName || d.cln || '-';
@@ -3758,14 +3758,14 @@ export async function mountBookingWidget(container, options = {}) {
           },
         },
         {
-          title: 'หมายเหตุ', field: 'dscrptn', width: 115, maxWidth: 135,
+          title: 'หมายเหตุ', field: 'dscrptn', width: 175, minWidth: 175,
           formatter: c => {
             const v = c.getValue() || '-';
             return `<span class="cell-ellipsis" title="${escapeHtml(v)}">${escapeHtml(v)}</span>`;
           },
         },
         {
-          title: 'ผู้นัด', field: 'dctName', width: 110, maxWidth: 130,
+          title: 'ผู้นัด', field: 'dctName', width: 110, minWidth: 80,
           formatter: c => {
             const d = c.getRow().getData();
             const label = d.dctName || d.dct || '-';

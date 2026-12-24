@@ -314,9 +314,9 @@ export async function renderDashboardView(container, appCtx) {
         el.classList.add(getAppointmentRowClass(row.getData()));
       },
       columns: [
-        { title: 'HN', field: 'hn', width: 88, formatter: c => `<strong class="font-mono">${escapeHtml(c.getValue())}</strong>` },
-        { title: 'ชื่อ-สกุล', field: 'patientName', width: 145, maxWidth: 165, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
-        { title: 'คลินิก', field: 'clinicName', width: 135, maxWidth: 160, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
+        { title: 'HN', field: 'hn', width: 88, minWidth: 72, formatter: c => `<strong class="font-mono">${escapeHtml(c.getValue())}</strong>` },
+        { title: 'ชื่อ-สกุล', field: 'patientName', width: 145, minWidth: 110, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
+        { title: 'คลินิก', field: 'clinicName', width: 135, minWidth: 100, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
         {
           title: 'Slot เวลาตรวจ', field: 'slotLabel',
           formatter: c => {
@@ -353,8 +353,8 @@ export async function renderDashboardView(container, appCtx) {
             return parts.length ? parts.join(' ') : '<span class="text-muted">-</span>';
           },
         },
-        { title: 'ผู้นัด', field: 'dctName', width: 115, maxWidth: 135, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
-        { title: 'หมายเหตุ (dscrptn)', field: 'dscrptn', width: 145, maxWidth: 170, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
+        { title: 'ผู้นัด', field: 'dctName', width: 115, minWidth: 85, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
+        { title: 'หมายเหตุ (dscrptn)', field: 'dscrptn', width: 220, minWidth: 220, formatter: c => `<span class="cell-ellipsis" title="${escapeHtml(c.getValue() || '')}">${escapeHtml(c.getValue() || '-')}</span>` },
         {
           title: 'สถานะ', field: 'fuok', hozAlign: 'center',
           formatter: c => {

@@ -537,6 +537,69 @@ function initGlobalTableUX() {
   });
 
   document.addEventListener('scroll', hideTooltip, true);
+
+  // ---------- 3) Drag-to-resize columns on ALL HTML <table> headers ----------
+  let resizeState = null;
+
+  function isOnThResizeEdge(th, clientX) {
+    const rect = th.getBoundingClientRect();
+    return rect.right - clientX <= 7 && rect.right - clientX >= -2;
+  }
+
+  document.addEventListener('mousemove', (e) => {
+    if (resizeState) {
+      const { th, table, colIdx, startX, startW, minW } = resizeState;
+      const nextW = Math.max(minW, Math.round(startW + (e.clientX - startX)));
+      th.style.width = `${nextW}px`;
+      th.style.minWidth = `${nextW}px`;
+      th.style.maxWidth = `${nextW}px`;
+      if (table) {
+        table.querySelectorAll('tbody tr').forEach(tr => {
+          const td = tr.children[colIdx];
+          if (td) {
+            td.style.width = `${nextW}px`;
+            td.style.minWidth = `${nextW}px`;
+            td.style.maxWidth = `${nextW}px`;
+          }
+        });
+      }
+      return;
+    }
+    if (dragState?.dragged) return;
+    const th = e.target.closest('table thead th');
+    if (th && !th.closest('.tabulator')) {
+      th.style.cursor = isOnThResizeEdge(th, e.clientX) ? 'col-resize' : '';
+    }
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    const th = e.target.closest('table thead th');
+    if (!th || th.closest('.tabulator')) return;
+    if (!isOnThResizeEdge(th, e.clientX)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    const table = th.closest('table');
+    const colIdx = Array.prototype.indexOf.call(th.parentElement.children, th);
+    const startW = Math.round(th.getBoundingClientRect().width);
+    const minW = th.classList.contains('col-note-compact')
+      ? 175
+      : th.classList.contains('col-desc-compact')
+        ? 140
+        : 52;
+    resizeState = { th, table, colIdx, startX: e.clientX, startW, minW };
+    document.body.classList.add('is-col-resizing');
+    hideTooltip();
+  }, true);
+
+  const endResize = () => {
+    if (!resizeState) return;
+    resizeState = null;
+    document.body.classList.remove('is-col-resizing');
+  };
+  document.addEventListener('mouseup', endResize);
+  window.addEventListener('blur', endResize);
 }
 
 initGlobalTableUX();
