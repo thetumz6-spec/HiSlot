@@ -59,11 +59,15 @@
     document.querySelectorAll('.font-scale-btn').forEach(btn => {
       btn.onclick = () => applyFontScale(btn.dataset.scale);
     });
+    // Optional: check if already logged in to inherit nurse dct code & Admin privileges
+    let currentUser = null;
+    let authChecked = false;
+
     const execReportBtn = document.getElementById('btn-open-exec-report');
     if (execReportBtn) {
       execReportBtn.onclick = () => openExecutiveReportModal({
         cln: cln || 'ALL',
-        isAdmin: false, // Legacy GET page: Mock toggle reserved strictly for Admin login
+        isAdmin: authChecked ? Boolean(currentUser?.isAdmin) : undefined,
       });
     }
 
@@ -77,12 +81,12 @@
       }
     } catch {}
 
-    // Optional: check if already logged in to inherit nurse dct code
-    let currentUser = null;
     try {
       const me = await api('/api/auth/me');
       currentUser = me.user;
-    } catch {}
+    } catch {} finally {
+      authChecked = true;
+    }
 
     await mountBookingWidget(document.getElementById('legacy-booking-container'), {
       legacyMode: true,
