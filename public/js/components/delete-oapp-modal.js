@@ -22,6 +22,7 @@ function getSiblingTypeBadge(itemType) {
   if (itemType === 'LAB') return '<span class="badge badge-warning">LAB</span>';
   if (itemType === 'XRAY') return '<span class="badge badge-indigo">X-RAY</span>';
   if (itemType === 'PRCD') return '<span class="badge badge-violet">หัตถการ</span>';
+  if (itemType === 'CLINIC') return '<span class="badge badge-primary">คลินิกอื่น</span>';
   return '<span class="badge badge-neutral">อื่นๆ</span>';
 }
 

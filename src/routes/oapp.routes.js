@@ -207,7 +207,7 @@ export default async function oappRoutes(fastify) {
         const resolvedDct = dctMap.get(dctCode);
         const itemType = detectItemTypeFromOappCln(r.cln);
         const isHiSlotPrep = String(r.comname || '').trim() === 'HiSlot-Web' &&
-          (itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD');
+          (itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD' || !Number(r.slot_id || 0));
         return {
           ...r,
           itemType,
@@ -1177,6 +1177,298 @@ export default async function oappRoutes(fastify) {
     return { ok: true, id };
   });
 
+  // Reschedule a Slot appointment: change clinic, date, slot, description, move/remove siblings, and add new LAB items
+  fastify.post('/api/oapp/:id/reschedule', async (request, reply) => {
+    await optionalAuth(request);
+    const id = Number(request.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return reply.code(400).send({ error: 'รหัสรายการนัดไม่ถูกต้อง' });
+    }
+    const b = request.body || {};
+    const scopeCln = String(b.scopeCln || '').trim();
+
+    const existingRows = await query(
+      `SELECT o.*, DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate_ymd,
+              DATE_FORMAT(o.vstdate,'%Y-%m-%d') AS vstdate_ymd,
+              DATE_FORMAT(o.vstdttm,'%Y-%m-%d %H:%i:%s') AS vstdttm_str,
+              ss.cln AS slot_cln, ss.slot_label AS old_slot_label
+       FROM oapp o
+       LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+       WHERE o.id = ? LIMIT 1`,
+      [id]
+    );
+    if (!existingRows.length) return reply.code(404).send({ error: 'ไม่พบรายการนัด' });
+    const cur = existingRows[0];
+
+    const isSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
+    const curItemType = detectItemTypeFromOappCln(cur.cln);
+    if (!isSlot || curItemType !== 'CLINIC') {
+      return reply.code(403).send({ error: 'ย้ายนัดได้เฉพาะรายการนัดคลินิกที่เป็นระบบ Slot เท่านั้น' });
+    }
+
+    if (scopeCln) {
+      const allowedCodes = getOappMatchCodesForClinic(scopeCln);
+      const curClnTrim = String(cur.cln || '').trim();
+      const slotClnTrim = String(cur.slot_cln || '').trim();
+      if (!allowedCodes.includes(curClnTrim) && slotClnTrim !== scopeCln) {
+        return reply.code(403).send({ error: 'ไม่สามารถย้ายนัดของคลินิกอื่นได้' });
+      }
+    }
+
+    const oldFudate = toYmd(cur.fudate_ymd || cur.fudate);
+    const newFudate = toYmd(b.fudate || oldFudate);
+    if (!newFudate) return reply.code(400).send({ error: 'กรุณาระบุวันที่นัดใหม่' });
+
+    const holRows = await query('SELECT TRIM(holiname) AS holiname FROM holiday WHERE date = ? LIMIT 1', [newFudate]);
+    const dtCheck = new Date(`${newFudate}T00:00:00`);
+    const isWeekend = dtCheck.getDay() === 0 || dtCheck.getDay() === 6;
+    if (holRows.length > 0 || isWeekend) {
+      const reason = holRows[0]?.holiname || (dtCheck.getDay() === 0 ? 'วันอาทิตย์' : 'วันเสาร์');
+      return reply.code(409).send({
+        error: `วันที่ ${formatThaiDateBe(newFudate)} เป็นวันหยุด (${reason}) ไม่สามารถย้ายนัดไปวันหยุดได้`,
+        code: 'HOLIDAY_CONFLICT',
+      });
+    }
+
+    const newSlotId = Number(b.slot_id || 0);
+    if (!Number.isInteger(newSlotId) || newSlotId <= 0) {
+      return reply.code(400).send({ error: 'กรุณาเลือกช่วงเวลา Slot ใหม่' });
+    }
+    const slotRows = await query(
+      'SELECT id, cln, slot_label, start_time, futime_int, max_quota FROM slot_setup WHERE id = ? AND is_active = 1 LIMIT 1',
+      [newSlotId]
+    );
+    if (!slotRows.length) return reply.code(404).send({ error: 'ไม่พบช่วงเวลา Slot ที่เลือก' });
+    const targetSlot = slotRows[0];
+
+    const targetCln = String(b.cln || targetSlot.cln || cur.slot_cln || cur.cln || '').trim();
+    if (scopeCln && targetCln !== scopeCln) {
+      return reply.code(403).send({ error: 'ไม่สามารถย้ายข้ามคลินิกได้เมื่อถูกล็อกคลินิก' });
+    }
+    if (targetSlot.cln && targetSlot.cln !== targetCln) {
+      return reply.code(400).send({ error: 'Slot ที่เลือกไม่ตรงกับคลินิกปลายทาง' });
+    }
+
+    const targetOappCln = encodeClinicForOapp(targetCln) || cur.cln;
+    const matchCodes = getOappMatchCodesForClinic(targetCln);
+    if (matchCodes.length > 0) {
+      const dupRows = await query(
+        `SELECT o.id, o.futime, o.slot_id, ss.slot_label
+         FROM oapp o
+         LEFT JOIN slot_setup ss ON ss.id = o.slot_id
+         WHERE o.hn = ? AND o.fudate = ? AND o.id != ?
+           AND BINARY o.cln IN (${matchCodes.map(() => '?').join(',')})
+         LIMIT 1`,
+        [cur.hn, newFudate, id, ...matchCodes]
+      );
+      if (dupRows.length > 0) {
+        const isSlotDup = Boolean(dupRows[0].slot_id && Number(dupRows[0].slot_id) > 0);
+        const timeText = intToTimeStr(dupRows[0].futime);
+        const existLabel = isSlotDup ? (dupRows[0].slot_label || `${timeText} น.`) : (timeText ? `เวลา ${timeText} น.` : 'ไม่ระบุเวลา');
+        return reply.code(409).send({
+          error: `ผู้ป่วย HN ${cur.hn} มีนัด${isSlotDup ? ' Slot' : 'แบบปกติ'} ของคลินิก ${targetCln} ในวันที่ ${formatThaiDateBe(newFudate)} (${existLabel}) อยู่แล้ว ไม่สามารถย้ายซ้ำได้`,
+          code: isSlotDup ? 'DUPLICATE_SAME_CLINIC_SLOT' : 'DUPLICATE_SAME_CLINIC_NORMAL',
+        });
+      }
+    }
+
+    const newFutime = Number(targetSlot.futime_int || cur.futime || 900);
+    const newDesc = b.dscrptn !== undefined ? sanitizeTis620Text(b.dscrptn, 90) : cur.dscrptn;
+    const appointDatetime = `${newFudate} ${intToTimeStr(newFutime) || '09:00'}:00`;
+    const labTimeInt = b.labTime ? timeStrToInt(b.labTime) : null;
+
+    const moveSiblingIds = Array.isArray(b.moveSiblingIds)
+      ? [...new Set(b.moveSiblingIds.map(Number).filter(n => Number.isInteger(n) && n > 0 && n !== id))]
+      : [];
+    const deleteSiblingIds = Array.isArray(b.deleteSiblingIds)
+      ? [...new Set(b.deleteSiblingIds.map(Number).filter(n => Number.isInteger(n) && n > 0 && n !== id && !moveSiblingIds.includes(n)))]
+      : [];
+    const addLabItems = Array.isArray(b.addLabItems) ? b.addLabItems : [];
+
+    // Validate added LAB items against duplicates
+    const seenLabClns = new Set();
+    const normalizedAddLabs = [];
+    for (const lab of addLabItems) {
+      const labCln = encodeLabForOapp(lab.code || lab.labcode);
+      if (!labCln) continue;
+      if (seenLabClns.has(labCln)) {
+        return reply.code(400).send({ error: `ไม่สามารถสั่งรายการ LAB ซ้ำได้ (${lab.name || labCln})` });
+      }
+      seenLabClns.add(labCln);
+      normalizedAddLabs.push({
+        labCln,
+        futime: lab.futime ? timeStrToInt(lab.futime) : (labTimeInt || 700),
+        dscrptn: sanitizeTis620Text(lab.dscrptn || lab.name || labCln, 90),
+      });
+    }
+
+    if (normalizedAddLabs.length > 0) {
+      const excludeIds = [id, ...deleteSiblingIds];
+      const existingLabRows = await query(
+        `SELECT o.id, TRIM(o.cln) AS cln, TRIM(o.dscrptn) AS dscrptn
+         FROM oapp o
+         WHERE o.hn = ? AND o.fudate = ?
+           AND o.id NOT IN (${excludeIds.map(() => '?').join(',')})
+           AND BINARY TRIM(o.cln) IN (${normalizedAddLabs.map(() => '?').join(',')})`,
+        [cur.hn, newFudate, ...excludeIds, ...normalizedAddLabs.map(x => x.labCln)]
+      );
+      if (existingLabRows.length > 0) {
+        const dupNames = existingLabRows.map(r => r.dscrptn || r.cln);
+        return reply.code(409).send({
+          error: `ผู้ป่วยมีนัดรายการ LAB นี้ในวันที่ ${formatThaiDateBe(newFudate)} อยู่แล้ว: ${dupNames.join(', ')}`,
+          code: 'DUPLICATE_ORDER',
+        });
+      }
+    }
+
+    const appointBy = sanitizeTis620Text(
+      request.user?.fullName || request.user?.dct || String(b.actorDct || '').trim() || cur.appoint_by || 'WEB',
+      45
+    );
+    const vstdate = toYmd(cur.vstdate_ymd || cur.vstdate) || getTodayYmd();
+    const vsttime = Number(cur.vsttime || 0);
+    const vstdttm = cur.vstdttm_str || `${vstdate} 08:00:00`;
+
+    let movedSiblings = 0;
+    let deletedSiblings = 0;
+    let addedLabs = 0;
+
+    const conn = await getPool().getConnection();
+    try {
+      await conn.beginTransaction();
+
+      // 1. Update main Slot appointment
+      await conn.query(
+        `UPDATE oapp
+         SET cln = ?, fudate = ?, futime = ?, slot_id = ?, dscrptn = ?, appoint_datetime = ?
+         WHERE id = ?`,
+        [targetOappCln, newFudate, newFutime, newSlotId, newDesc, appointDatetime, id]
+      );
+
+      // 2. Move selected sibling LAB/XRAY/PRCD and HiSlot-Web OTHER_CLINIC rows
+      if (moveSiblingIds.length > 0) {
+        const [sibRows] = await conn.query(
+          `SELECT id, cln, futime, slot_id FROM oapp
+           WHERE hn = ? AND fudate = ? AND id IN (${moveSiblingIds.map(() => '?').join(',')})
+             AND (
+               LEFT(TRIM(cln), 1) IN ('7','8')
+               OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
+               OR (comname = 'HiSlot-Web' AND (slot_id IS NULL OR slot_id = 0))
+             )`,
+          [cur.hn, oldFudate, ...moveSiblingIds]
+        );
+        for (const sr of sibRows) {
+          const sType = detectItemTypeFromOappCln(sr.cln);
+          const sFutime = (sType === 'LAB' && labTimeInt) ? labTimeInt : Number(sr.futime || 700);
+          const sDt = `${newFudate} ${intToTimeStr(sFutime) || '07:00'}:00`;
+          const sSlotId = sType === 'CLINIC' ? null : newSlotId;
+          await conn.query(
+            `UPDATE oapp SET fudate = ?, futime = ?, slot_id = ?, appoint_datetime = ? WHERE id = ?`,
+            [newFudate, sFutime, sSlotId, sDt, sr.id]
+          );
+          movedSiblings++;
+        }
+      }
+
+      // 3. Delete unchecked/removed sibling rows (LAB/XRAY/PRCD and HiSlot-Web OTHER_CLINIC)
+      if (deleteSiblingIds.length > 0) {
+        const [delRes] = await conn.query(
+          `DELETE FROM oapp
+           WHERE hn = ? AND fudate = ? AND id IN (${deleteSiblingIds.map(() => '?').join(',')})
+             AND (
+               LEFT(TRIM(cln), 1) IN ('7','8')
+               OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
+               OR (comname = 'HiSlot-Web' AND (slot_id IS NULL OR slot_id = 0))
+             )`,
+          [cur.hn, oldFudate, ...deleteSiblingIds]
+        );
+        deletedSiblings = delRes.affectedRows || 0;
+      }
+
+      // 4. Insert newly added LAB rows
+      for (const lab of normalizedAddLabs) {
+        const labDt = `${newFudate} ${intToTimeStr(lab.futime) || '07:00'}:00`;
+        await conn.query(
+          `INSERT INTO oapp
+            (vn, vstdttm, an, hn, vstdate, vsttime, dct, cln, dscrptn, oappst,
+             fudate, futime, fuok, appoint_datetime, comname, appoint_by, slot_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, 'HiSlot-Web', ?, ?)`,
+          [
+            cur.vn || 0,
+            vstdttm,
+            cur.an || 0,
+            cur.hn,
+            vstdate,
+            vsttime,
+            cur.dct || '',
+            lab.labCln,
+            lab.dscrptn,
+            newFudate,
+            lab.futime,
+            labDt,
+            appointBy,
+            newSlotId,
+          ]
+        );
+        addedLabs++;
+      }
+
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    const noteParts = ['ย้ายนัด'];
+    if (movedSiblings) noteParts.push(`ย้าย LAB/X-RAY ร่วม ${movedSiblings} รายการ`);
+    if (deletedSiblings) noteParts.push(`ลบรายการร่วม ${deletedSiblings} รายการ`);
+    if (addedLabs) noteParts.push(`เพิ่ม LAB ใหม่ ${addedLabs} รายการ`);
+
+    await writeOappLog({
+      action: 'UPDATE',
+      oapp_id: id,
+      hn: cur.hn,
+      vn: cur.vn,
+      cln: targetCln,
+      oapp_cln: targetOappCln,
+      item_type: 'CLINIC',
+      slot_id: newSlotId,
+      slot_label: targetSlot.slot_label || '',
+      fudate: newFudate,
+      futime: newFutime,
+      dscrptn: newDesc,
+      dct: cur.dct || '',
+      actor_dct: request.user?.dct || String(b.actorDct || '').trim() || 'WEB',
+      actor_name: request.user?.fullName || '',
+      source_mode: request.user ? 'APP_LOGIN' : 'LEGACY_GET',
+      client_ip: extractClientIp(request),
+      note: noteParts.join(' • '),
+      old_data: {
+        cln: cur.slot_cln || cur.cln || '',
+        fudate: oldFudate,
+        futime: Number(cur.futime || 0),
+        slot_id: cur.slot_id || null,
+        slot_label: cur.old_slot_label || '',
+        dscrptn: cur.dscrptn || '',
+      },
+      new_data: {
+        cln: targetCln,
+        fudate: newFudate,
+        futime: newFutime,
+        slot_id: newSlotId,
+        slot_label: targetSlot.slot_label || '',
+        dscrptn: newDesc,
+        movedSiblings,
+        deletedSiblings,
+        addedLabs,
+      },
+    });
+
+    return { ok: true, id, movedSiblings, deletedSiblings, addedLabs };
+  });
+
   // Preview appointment details before deletion (used by Delete Confirmation Modal)
   fastify.get('/api/oapp/:id/delete-info', async (request, reply) => {
     await optionalAuth(request);
@@ -1222,16 +1514,17 @@ export default async function oappRoutes(fastify) {
     const isSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
     const itemType = detectItemTypeFromOappCln(cur.cln);
     const isHiSlotPrep = String(cur.comname || '').trim() === 'HiSlot-Web' &&
-      (itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD');
+      (itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD' || !isSlot);
     let canDelete = isSlot || isHiSlotPrep;
-    let blockReason = canDelete ? '' : 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)';
+    let blockReason = canDelete ? '' : 'ลบได้เฉพาะรายการนัดที่สร้างจากระบบ HiSlot / Slot เท่านั้น (ไม่สามารถลบนัดเดิมจาก HIS ได้)';
     let blockCode = canDelete ? '' : 'FORBIDDEN_NON_SLOT';
 
     if (canDelete && scopeCln) {
       const allowedCodes = getOappMatchCodesForClinic(scopeCln);
       const curCln = String(cur.cln || '').trim();
       const slotCln = String(cur.slot_cln || '').trim();
-      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isHiSlotPrep && !slotCln);
+      const isSubPrep = itemType === 'LAB' || itemType === 'XRAY' || itemType === 'PRCD';
+      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isHiSlotPrep && isSubPrep && !slotCln);
       if (!belongsToClinic) {
         canDelete = false;
         blockReason = 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น';
@@ -1243,32 +1536,49 @@ export default async function oappRoutes(fastify) {
     const dctMap = await resolveDctNameMap(dctCode ? [dctCode] : []);
     const resolvedDct = dctMap.get(dctCode);
 
-    // Fetch sibling Slot / HiSlot-Web LAB/XRAY/PRCD rows attached to this main clinic Slot appointment
+    // Fetch sibling Slot / HiSlot-Web LAB/XRAY/PRCD and OTHER_CLINIC rows attached to this main clinic Slot appointment
     let siblings = [];
     if (isSlot && itemType === 'CLINIC') {
       const sibRows = await query(
-        `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id
+        `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id,
+                COALESCE(
+                  NULLIF(TRIM(c_exact.dspname), ''),
+                  NULLIF(TRIM(c_exact.namecln), ''),
+                  NULLIF(TRIM(c_short.dspname), ''),
+                  NULLIF(TRIM(c_short.namecln), ''),
+                  ''
+                ) AS sib_clinic_name
          FROM oapp o
+         LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
+         LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
          WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
            AND (
-             (o.slot_id IS NOT NULL AND o.slot_id > 0)
-             OR o.comname = 'HiSlot-Web'
-           )
-           AND (
-             LEFT(TRIM(o.cln), 1) IN ('7','8')
-             OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+             (
+               ((o.slot_id IS NOT NULL AND o.slot_id > 0) OR o.comname = 'HiSlot-Web')
+               AND (
+                 LEFT(TRIM(o.cln), 1) IN ('7','8')
+                 OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+               )
+             )
+             OR (o.comname = 'HiSlot-Web' AND (o.slot_id IS NULL OR o.slot_id = 0))
            )
          ORDER BY o.cln ASC, o.id ASC`,
         [cur.hn, cur.fudate, cur.vn, cur.id]
       );
-      siblings = sibRows.map(s => ({
-        id: s.id,
-        cln: s.cln,
-        itemType: detectItemTypeFromOappCln(s.cln),
-        dscrptn: s.dscrptn || s.cln,
-        futime: Number(s.futime || 0),
-        futimeText: intToTimeStr(s.futime) || '-',
-      }));
+      siblings = sibRows.map(s => {
+        const sType = detectItemTypeFromOappCln(s.cln);
+        const label = sType === 'CLINIC'
+          ? [s.sib_clinic_name || s.cln, s.dscrptn].filter(Boolean).join(' — ')
+          : (s.dscrptn || s.cln);
+        return {
+          id: s.id,
+          cln: s.cln,
+          itemType: sType,
+          dscrptn: label,
+          futime: Number(s.futime || 0),
+          futimeText: intToTimeStr(s.futime) || '-',
+        };
+      });
     }
 
     return {
@@ -1331,12 +1641,12 @@ export default async function oappRoutes(fastify) {
     const curItemType = detectItemTypeFromOappCln(cur.cln);
     const isCurSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
     const isCurHiSlotPrep = String(cur.comname || '').trim() === 'HiSlot-Web' &&
-      (curItemType === 'LAB' || curItemType === 'XRAY' || curItemType === 'PRCD');
+      (curItemType === 'LAB' || curItemType === 'XRAY' || curItemType === 'PRCD' || !isCurSlot);
 
-    // Enforce Rule 1: Allow deleting ONLY Slot-managed appointments (or HiSlot-Web LAB/XRAY/PRCD prep rows)
+    // Enforce Rule 1: Allow deleting ONLY Slot-managed appointments or HiSlot-Web rows
     if (!isCurSlot && !isCurHiSlotPrep) {
       return reply.code(403).send({
-        error: 'ลบได้เฉพาะรายการนัดที่เป็นระบบ Slot เท่านั้น (ไม่สามารถลบนัดปกติได้)',
+        error: 'ลบได้เฉพาะรายการนัดที่สร้างจากระบบ HiSlot / Slot เท่านั้น (ไม่สามารถลบนัดเดิมจาก HIS ได้)',
         code: 'FORBIDDEN_NON_SLOT',
       });
     }
@@ -1346,7 +1656,8 @@ export default async function oappRoutes(fastify) {
       const allowedCodes = getOappMatchCodesForClinic(scopeCln);
       const curCln = String(cur.cln || '').trim();
       const slotCln = String(cur.slot_cln || '').trim();
-      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isCurHiSlotPrep && !slotCln);
+      const isSubPrep = curItemType === 'LAB' || curItemType === 'XRAY' || curItemType === 'PRCD';
+      const belongsToClinic = allowedCodes.includes(curCln) || slotCln === scopeCln || (isCurHiSlotPrep && isSubPrep && !slotCln);
       if (!belongsToClinic) {
         return reply.code(403).send({
           error: 'ไม่สามารถลบรายการนัดของคลินิกอื่นได้ จัดการได้เฉพาะคลินิกที่ส่งมาจากระบบเท่านั้น',
@@ -1355,7 +1666,7 @@ export default async function oappRoutes(fastify) {
       }
     }
 
-    // Capture sibling Slot / HiSlot-Web LAB/XRAY/PRCD rows BEFORE deletion so we can audit-log each one
+    // Capture sibling Slot / HiSlot-Web LAB/XRAY/PRCD and OTHER_CLINIC rows BEFORE deletion so we can audit-log each one
     let siblingList = [];
     if (deleteSiblings && curItemType === 'CLINIC') {
       siblingList = await query(
@@ -1366,12 +1677,14 @@ export default async function oappRoutes(fastify) {
          LEFT JOIN slot_setup ss ON ss.id = o.slot_id
          WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
            AND (
-             (o.slot_id IS NOT NULL AND o.slot_id > 0)
-             OR o.comname = 'HiSlot-Web'
-           )
-           AND (
-             LEFT(TRIM(o.cln), 1) IN ('7','8')
-             OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+             (
+               ((o.slot_id IS NOT NULL AND o.slot_id > 0) OR o.comname = 'HiSlot-Web')
+               AND (
+                 LEFT(TRIM(o.cln), 1) IN ('7','8')
+                 OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+               )
+             )
+             OR (o.comname = 'HiSlot-Web' AND (o.slot_id IS NULL OR o.slot_id = 0))
            )`,
         [cur.hn, cur.fudate, cur.vn, id]
       );

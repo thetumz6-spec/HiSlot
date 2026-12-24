@@ -15,6 +15,7 @@ import {
 import { attachEnterFocus } from '../enter-focus.js';
 import { openA5PrintModal } from './a5-print.js';
 import { openDeleteOappModal } from './delete-oapp-modal.js';
+import { openRescheduleOappModal } from './reschedule-modal.js';
 import { getSavedClinic, saveSelectedClinic, openRequireClinicModal } from './clinic-picker-modal.js';
 import { attachThaiDatePickers } from './thai-datepicker.js';
 
@@ -192,7 +193,7 @@ export async function mountBookingWidget(container, options = {}) {
     labRoutinesCache: null,
     userEditedDesc: false,
     upcomingTable: null,
-    upcomingScope: 'all', // 'all' | 'clinic'
+    upcomingScope: 'clinic', // 'all' | 'clinic'
     mockDayData: isAdmin && new URLSearchParams(window.location.search).get('mock') === '1',
     selectedBasketKey: null, // 'main' | String(uid)
   };
@@ -291,7 +292,7 @@ export async function mountBookingWidget(container, options = {}) {
               <div class="card-header cockpit-card-head">
                 <div class="flex items-center gap-2" style="flex-wrap:wrap;">
                   <h3 class="card-title">เลือกช่วงเวลา Slot</h3>
-                  <button type="button" id="bw-btn-help-guide" class="btn-hint-help" title="คู่มือการใช้งานระบบนัดหมายแบบ Slot Time" aria-label="คู่มือการใช้งานระบบ">?</button>
+                  <button type="button" id="bw-btn-help-guide" class="btn-hint-help" title="คู่มือการใช้งานและ Flow ระบบจัดการนัดผู้ป่วยตามเวลา (Slot Time)" aria-label="คู่มือการใช้งานระบบ">?</button>
                   ${renderSlotLegendHtml()}
                 </div>
                 <div class="flex items-center gap-2" style="flex-wrap:wrap;">
@@ -326,19 +327,19 @@ export async function mountBookingWidget(container, options = {}) {
             <!-- Tabbed Dual-Table Card (Day Patients | Patient All Appointments) -->
             <div class="card cockpit-tables-card" id="bw-upcoming-card">
               <div class="cockpit-tab-bar">
-                <button type="button" class="cockpit-tab-btn active" id="bw-tab-day-pts" data-ctab="day">
+                <button type="button" class="cockpit-tab-btn" id="bw-tab-day-pts" data-ctab="day">
                   <span id="bw-day-pts-title">รายชื่อคนไข้วันนี้ (0 ราย)</span>
                 </button>
-                <button type="button" class="cockpit-tab-btn" id="bw-tab-upcoming" data-ctab="upcoming">
+                <button type="button" class="cockpit-tab-btn active" id="bw-tab-upcoming" data-ctab="upcoming">
                   <span id="bw-upcoming-title">รายการนัดทั้งหมดของผู้ป่วย</span>
                 </button>
               </div>
 
               <!-- Panel 1: Day Patients -->
-              <div id="bw-panel-day-pts" class="cockpit-tab-panel">
+              <div id="bw-panel-day-pts" class="cockpit-tab-panel hidden">
                 <div class="cockpit-panel-toolbar">
                   <div class="flex items-center gap-2" style="flex-wrap:wrap;">
-                    <button type="button" class="btn btn-sm btn-primary" id="bw-btn-show-all-appts">แสดงนัดทั้งหมด</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="bw-btn-show-all-appts" title="ยกเลิกการกรองตาม Slot เพื่อแสดงคนไข้ทุกคนของวันนี้">ดูทุก Slot</button>
                     <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>มาตามนัด</span>
                     <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#dcfce7; border:1px solid #16a34a;"></i>Slot</span>
                     <span class="cal12-legend-item text-sm" style="font-weight:500;"><i class="cal12-dot" style="background:#fce7f3; border:1px solid #db2777;"></i>ไม่มาตามนัด</span>
@@ -352,15 +353,15 @@ export async function mountBookingWidget(container, options = {}) {
               </div>
 
               <!-- Panel 2: Patient's All Appointments -->
-              <div id="bw-panel-upcoming" class="cockpit-tab-panel hidden">
+              <div id="bw-panel-upcoming" class="cockpit-tab-panel">
                 <div class="cockpit-panel-toolbar">
                   <div class="upcoming-scope-radios" id="bw-upcoming-scope-group" role="radiogroup" aria-label="กรองรายการนัด">
-                    <label class="upcoming-radio-opt active">
-                      <input type="radio" name="bw-upcoming-scope" value="all" checked>
+                    <label class="upcoming-radio-opt">
+                      <input type="radio" name="bw-upcoming-scope" value="all">
                       <span id="bw-upcoming-lbl-all">นัดทั้งหมด</span>
                     </label>
-                    <label class="upcoming-radio-opt">
-                      <input type="radio" name="bw-upcoming-scope" value="clinic">
+                    <label class="upcoming-radio-opt active">
+                      <input type="radio" name="bw-upcoming-scope" value="clinic" checked>
                       <span id="bw-upcoming-lbl-clinic">นัดคลินิกนี้</span>
                     </label>
                   </div>
@@ -377,7 +378,7 @@ export async function mountBookingWidget(container, options = {}) {
           <div class="cockpit-col-right">
             <div class="card cockpit-order-card">
               <div class="card-header cockpit-card-head">
-                <h3 class="card-title" id="bw-sec3-title">เพิ่มนัด LAB (7) / X-RAY (8)</h3>
+                <h3 class="card-title" id="bw-sec3-title">เพิ่มนัด (F9) [LAB (7) / X-RAY (8)]</h3>
                 <div class="flex items-center gap-2" style="margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
                   <span class="text-sm text-muted" id="bw-sec3-sub"></span>
                   <button id="bw-btn-lab-routine" type="button" class="btn btn-sm btn-lab-routine" title="เลือกรายการ LAB เป็นชุดจากตาราง Routine Lab (กดปุ่ม Insert หรือคลิก)">
@@ -396,7 +397,7 @@ export async function mountBookingWidget(container, options = {}) {
                   <div class="form-group search-wrap">
                     <label class="form-label" id="bw-other-cln-label">ประเภทตรวจ (7=LAB, 8=X-RAY)</label>
                     <div class="input-clear-wrap">
-                      <input id="bw-other-cln-input" class="form-control" placeholder="พิมพ์ 7 หรือ 8 + Enter..." autocomplete="off" data-enter-ignore="1">
+                      <input id="bw-other-cln-input" class="form-control" placeholder="พิมพ์ 7 หรือ 8 + Enter... (F9)" title="กด F9 เพื่อมาที่ช่องนี้ได้ทันที" autocomplete="off" data-enter-ignore="1">
                       <button type="button" id="bw-other-cln-clear" class="input-clear-btn hidden" tabindex="-1" title="ล้างค่า" aria-label="ล้างค่า">&times;</button>
                     </div>
                     <div id="bw-other-cln-results" class="search-results hidden"></div>
@@ -467,7 +468,11 @@ export async function mountBookingWidget(container, options = {}) {
               <!-- Bottom Pinned Actions -->
               <div class="cockpit-order-footer">
                 <button id="bw-btn-reset" type="button" class="btn btn-outline">ล้างฟอร์ม</button>
-                <button id="bw-btn-save-print" type="button" class="btn btn-success btn-lg" style="flex:1;" data-enter-submit>บันทึกและพิมพ์ใบนัด</button>
+                <label class="bw-print-chk" for="bw-chk-print-after" title="เปิดหน้าพิมพ์ใบนัด A5 อัตโนมัติหลังบันทึก">
+                  <input id="bw-chk-print-after" type="checkbox" checked>
+                  <span>พิมพ์ใบนัด</span>
+                </label>
+                <button id="bw-btn-save-print" type="button" class="btn btn-success btn-lg" style="flex:1;" title="กด F10 เพื่อบันทึกนัด" data-enter-submit>บันทึก (F10)</button>
               </div>
             </div>
           </div>
@@ -748,19 +753,47 @@ export async function mountBookingWidget(container, options = {}) {
           data-slot-cln="${escapeHtml(c.cln)}"
           role="radio"
           aria-checked="${isActive ? 'true' : 'false'}"
-          title="${escapeHtml(c.cln)} - ${escapeHtml(c.clinic_name)}">
+          data-enter-ignore="1"
+          title="${escapeHtml(c.cln)} - ${escapeHtml(c.clinic_name)} (ใช้ลูกศร ← / → เลือก, กด Enter ไปที่ Slot)">
           <span class="cockpit-clinic-code font-mono">${escapeHtml(c.cln)}</span>
           <span class="cockpit-clinic-name">${escapeHtml(c.clinic_name)}</span>
         </button>
       `;
     }).join('');
 
-    gridEl.querySelectorAll('[data-slot-cln]').forEach(btn => {
+    const clinicBtns = [...gridEl.querySelectorAll('[data-slot-cln]')];
+    clinicBtns.forEach((btn, idx) => {
       btn.onclick = () => {
         const nextCln = btn.dataset.slotCln;
         if (!nextCln || nextCln === state.selectedCln) return;
         selectClinic(nextCln, { reload: true });
       };
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          if (!clinicBtns.length) return;
+          e.preventDefault();
+          const nextIdx = e.key === 'ArrowRight'
+            ? (idx + 1) % clinicBtns.length
+            : (idx - 1 + clinicBtns.length) % clinicBtns.length;
+          const nextBtn = clinicBtns[nextIdx];
+          nextBtn.focus();
+          const nextCln = nextBtn.dataset.slotCln;
+          if (nextCln && nextCln !== state.selectedCln) {
+            selectClinic(nextCln, { reload: true });
+          }
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          focusFirstSlotCard();
+          return;
+        }
+        if (e.key === 'ArrowUp' && !lockHn && elHn) {
+          e.preventDefault();
+          elHn.focus();
+          elHn.select();
+        }
+      });
     });
   }
 
@@ -814,12 +847,12 @@ export async function mountBookingWidget(container, options = {}) {
     const subEl = root.querySelector('#bw-sec3-sub');
     const lblEl = root.querySelector('#bw-other-cln-label');
     if (allowed) {
-      titleEl.textContent = 'เพิ่มนัดคลินิกอื่น / LAB (7) / X-RAY (8) / หัตถการ (2)';
+      titleEl.textContent = 'เพิ่มนัด (F9) [คลินิกอื่น / LAB (7) / X-RAY (8) / หัตถการ (2)]';
       subEl.innerHTML = 'พิมพ์รหัสย่อ <strong>1-9</strong> หรือรหัสเต็ม <strong>5 หลัก</strong> (กด <strong>Enter</strong> เพื่อเปิดรายการหรือเลือกทันที)';
       lblEl.textContent = 'รหัสคลินิก (1-9, 7=LAB, 8=XRAY, หรือ 5 หลัก)';
       elOtherCln.placeholder = 'พิมพ์ 7, 8, 9, E0100 หรือกด Enter...';
     } else {
-      titleEl.textContent = 'เพิ่มนัด LAB (7) / X-RAY (8)';
+      titleEl.textContent = 'เพิ่มนัด (F9) [LAB (7) / X-RAY (8)]';
       subEl.innerHTML = '';
       lblEl.textContent = 'ประเภทตรวจ (7 = LAB, 8 = X-RAY)';
       elOtherCln.placeholder = 'พิมพ์ 7 (LAB) หรือ 8 (X-RAY) หรือกด Enter...';
@@ -987,6 +1020,21 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherClnClear.classList.toggle('hidden', !elOtherCln.value);
   }
 
+  function clearOtherClinicInput({ focus = true } = {}) {
+    state.entryClinic = null;
+    state.entrySubItem = null;
+    elOtherCln.value = '';
+    syncOtherClnClearBtn();
+    elOtherClnResults.classList.add('hidden');
+    elOtherSubLabel.textContent = 'รายการ LAB / X-RAY';
+    elOtherSub.value = '';
+    elOtherSub.disabled = true;
+    elOtherSub.placeholder = 'เลือก 7 หรือ 8 ก่อน';
+    elOtherSubResults.classList.add('hidden');
+    elEntryLabBar.classList.add('hidden');
+    if (focus) elOtherCln.focus();
+  }
+
   function chooseEntryClinic(choice) {
     state.entryClinic = choice;
     state.entrySubItem = null;
@@ -1038,19 +1086,25 @@ export async function mountBookingWidget(container, options = {}) {
     renderClinicDropdown(buildClinicChoices(elOtherCln.value));
   });
 
-  elOtherClnClear.onclick = () => {
-    state.entryClinic = null;
-    state.entrySubItem = null;
-    elOtherCln.value = '';
-    syncOtherClnClearBtn();
-    elOtherClnResults.classList.add('hidden');
-    elOtherSubLabel.textContent = 'รายการ LAB / X-RAY';
-    elOtherSub.value = '';
-    elOtherSub.disabled = true;
-    elOtherSub.placeholder = 'เลือก 7 หรือ 8 ก่อน';
-    elOtherSubResults.classList.add('hidden');
-    elEntryLabBar.classList.add('hidden');
-    elOtherCln.focus();
+  elOtherCln.addEventListener('focus', () => {
+    if (elOtherCln.value) {
+      elOtherCln.select();
+    }
+  });
+
+  elOtherCln.addEventListener('click', () => {
+    if (state.entryClinic && elOtherCln.value) {
+      elOtherCln.select();
+    }
+  });
+
+  elOtherClnClear.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+  });
+
+  elOtherClnClear.onclick = (e) => {
+    e.stopPropagation();
+    clearOtherClinicInput({ focus: true });
   };
 
   elOtherCln.addEventListener('keydown', (e) => {
@@ -1058,13 +1112,36 @@ export async function mountBookingWidget(container, options = {}) {
     if (e.key === 'ArrowDown' && isOpen && clnDropdownItems.length) {
       e.preventDefault();
       clnActiveIdx = (clnActiveIdx + 1) % clnDropdownItems.length;
-      elOtherClnResults.querySelectorAll('[data-cidx]').forEach((el, i) => el.classList.toggle('is-active', i === clnActiveIdx));
+      elOtherClnResults.querySelectorAll('[data-cidx]').forEach((el, i) => {
+        el.classList.toggle('is-active', i === clnActiveIdx);
+        if (i === clnActiveIdx) el.scrollIntoView({ block: 'nearest' });
+      });
       return;
     }
     if (e.key === 'ArrowUp' && isOpen && clnDropdownItems.length) {
       e.preventDefault();
       clnActiveIdx = (clnActiveIdx - 1 + clnDropdownItems.length) % clnDropdownItems.length;
-      elOtherClnResults.querySelectorAll('[data-cidx]').forEach((el, i) => el.classList.toggle('is-active', i === clnActiveIdx));
+      elOtherClnResults.querySelectorAll('[data-cidx]').forEach((el, i) => {
+        el.classList.toggle('is-active', i === clnActiveIdx);
+        if (i === clnActiveIdx) el.scrollIntoView({ block: 'nearest' });
+      });
+      return;
+    }
+    if (e.key === 'ArrowDown' && !isOpen) {
+      e.preventDefault();
+      if (!elOtherSub.disabled) elOtherSub.focus();
+      else elOtherDetail.focus();
+      return;
+    }
+    if (e.key === 'ArrowUp' && !isOpen) {
+      e.preventDefault();
+      focusActiveSlotCard();
+      return;
+    }
+    if (e.key === 'ArrowLeft' && !elOtherCln.value) {
+      e.preventDefault();
+      elOtherClnResults.classList.add('hidden');
+      focusActiveSlotCard();
       return;
     }
     if (e.key === 'Escape') {
@@ -1073,9 +1150,14 @@ export async function mountBookingWidget(container, options = {}) {
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      // If dropdown is already open -> Enter selects the highlighted item!
+      if (isOpen && clnDropdownItems[clnActiveIdx]) {
+        chooseEntryClinic(clnDropdownItems[clnActiveIdx]);
+        return;
+      }
       const raw = elOtherCln.value.trim();
-      if (!raw) {
-        // Empty + Enter -> open full clinic combobox list!
+      if (!raw || state.entryClinic) {
+        // Empty (or already selected clinic) + Enter -> open full clinic dropdown list!
         renderClinicDropdown(buildClinicChoices(''));
         return;
       }
@@ -1085,18 +1167,13 @@ export async function mountBookingWidget(container, options = {}) {
         chooseEntryClinic(exact);
         return;
       }
-      // If dropdown open and user hits enter on highlighted item
-      if (isOpen && clnDropdownItems[clnActiveIdx]) {
-        chooseEntryClinic(clnDropdownItems[clnActiveIdx]);
-      } else {
-        const matches = buildClinicChoices(raw);
-        if (!state.allowOtherClinicBooking && matches.length === 0) {
-          showToast('ผู้ดูแลระบบปิดการนัดคลินิกอื่น นัดได้เฉพาะ Slot คลินิกตัวเอง และ LAB (7) / X-RAY (8) เท่านั้น', 'warning');
-          elOtherCln.select();
-          return;
-        }
-        renderClinicDropdown(matches);
+      const matches = buildClinicChoices(raw);
+      if (!state.allowOtherClinicBooking && matches.length === 0) {
+        showToast('ผู้ดูแลระบบปิดการนัดคลินิกอื่น นัดได้เฉพาะ Slot คลินิกตัวเอง และ LAB (7) / X-RAY (8) เท่านั้น', 'warning');
+        elOtherCln.select();
+        return;
       }
+      renderClinicDropdown(matches);
     }
   });
 
@@ -1230,12 +1307,33 @@ export async function mountBookingWidget(container, options = {}) {
       elOtherSubResults.querySelectorAll('[data-sidx]').forEach((el, i) => el.classList.toggle('is-active', i === subActiveIdx));
       return;
     }
+    if (e.key === 'ArrowDown' && !isOpen) {
+      e.preventDefault();
+      elOtherDetail.focus();
+      return;
+    }
+    if (e.key === 'ArrowUp' && !isOpen) {
+      e.preventDefault();
+      focusOtherClinicInput();
+      return;
+    }
+    if (e.key === 'ArrowLeft' && !elOtherSub.value) {
+      e.preventDefault();
+      elOtherSubResults.classList.add('hidden');
+      focusOtherClinicInput();
+      return;
+    }
     if (e.key === 'Escape') {
       elOtherSubResults.classList.add('hidden');
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      // If dropdown is already open -> Enter selects the highlighted sub-item!
+      if (isOpen && subDropdownItems[subActiveIdx]) {
+        chooseSubItem(subDropdownItems[subActiveIdx]);
+        return;
+      }
       const q = elOtherSub.value.trim();
 
       // If empty + Enter -> open lookup list!
@@ -1407,19 +1505,74 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
+  if (!lockHn && elHn) {
+    elHn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!focusActiveClinicBtn()) focusActiveSlotCard();
+      }
+    });
+  }
+
   root.querySelector('#bw-btn-add-item').onclick = addEntryToBasket;
   root.querySelector('#bw-btn-lab-routine').onclick = () => openLabRoutineModal();
 
-  // Keyboard shortcut: press Insert (Ins) key anywhere on booking page to open Lab Routine modal
+  function focusOtherClinicInput() {
+    elOtherCln.focus();
+    if (elOtherCln.value) elOtherCln.select();
+  }
+
+  function focusActiveClinicBtn() {
+    const activeBtn = root.querySelector('#bw-clinic-grid .cockpit-clinic-btn.active') || root.querySelector('#bw-clinic-grid .cockpit-clinic-btn');
+    if (activeBtn) {
+      activeBtn.focus();
+      return true;
+    }
+    return false;
+  }
+
+  function focusActiveSlotCard() {
+    const activeCard = root.querySelector('#bw-slot-grid .slot-card.selected') || root.querySelector('#bw-slot-grid .slot-card');
+    if (activeCard) {
+      activeCard.focus();
+      return true;
+    }
+    return false;
+  }
+
+  function focusFirstSlotCard() {
+    if (state.isLoadingSlots) {
+      state.pendingFocusFirstSlot = true;
+      return;
+    }
+    const firstCard = root.querySelector('#bw-slot-grid .slot-card');
+    if (!firstCard) {
+      state.pendingFocusFirstSlot = true;
+      return;
+    }
+    state.pendingFocusFirstSlot = false;
+    firstCard.click();
+    firstCard.focus();
+  }
+
+  // Keyboard shortcuts: Insert -> Lab Routine modal, F9 -> focus #bw-other-cln-input, F10 -> save
   const onWidgetInsertKey = (e) => {
     if (!root.isConnected) {
       document.removeEventListener('keydown', onWidgetInsertKey);
       return;
     }
-    if (e.key === 'Insert' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      if (document.querySelector('.modal-backdrop')) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (document.querySelector('.modal-backdrop')) return;
+    if (e.key === 'Insert') {
       e.preventDefault();
       openLabRoutineModal();
+    } else if (e.key === 'F9') {
+      e.preventDefault();
+      focusOtherClinicInput();
+    } else if (e.key === 'F10') {
+      e.preventDefault();
+      const saveBtn = root.querySelector('#bw-btn-save-print');
+      if (saveBtn && !saveBtn.disabled) saveBtn.click();
     }
   };
   document.addEventListener('keydown', onWidgetInsertKey);
@@ -1427,12 +1580,57 @@ export async function mountBookingWidget(container, options = {}) {
     if (e.key === 'Enter') {
       e.preventDefault();
       addEntryToBasket();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const descWrap = root.querySelector('#bw-main-desc-wrap');
+      if (descWrap && !descWrap.classList.contains('hidden')) elDesc.focus();
+      else root.querySelector('#bw-btn-save-print')?.focus();
+    } else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !elOtherDetail.value)) {
+      e.preventDefault();
+      if (!elOtherSub.disabled) elOtherSub.focus();
+      else focusOtherClinicInput();
+    }
+  });
+  elDesc.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const keys = getBasketRowKeys();
+      if (keys.length && basketWrapEl) {
+        state.selectedBasketKey = keys[0];
+        renderBasketTable();
+        basketWrapEl.focus();
+        basketWrapEl.querySelector(`tr[data-bkey="${state.selectedBasketKey}"]`)?.scrollIntoView({ block: 'nearest' });
+      } else {
+        root.querySelector('#bw-btn-save-print')?.focus();
+      }
+    } else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !elDesc.value)) {
+      e.preventDefault();
+      elOtherDetail.focus();
+    }
+  });
+  root.querySelector('#bw-btn-save-print').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const keys = getBasketRowKeys();
+      if (keys.length && basketWrapEl) {
+        state.selectedBasketKey = keys[keys.length - 1];
+        renderBasketTable();
+        basketWrapEl.focus();
+        basketWrapEl.querySelector(`tr[data-bkey="${state.selectedBasketKey}"]`)?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      const descWrap = root.querySelector('#bw-main-desc-wrap');
+      if (descWrap && !descWrap.classList.contains('hidden')) elDesc.focus();
+      else elOtherDetail.focus();
     }
   });
   elOtherTime.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       addEntryToBasket();
+    } else if (e.key === 'ArrowLeft' && !elOtherTime.value) {
+      e.preventDefault();
+      elOtherDetail.focus();
     }
   });
 
@@ -2043,6 +2241,13 @@ export async function mountBookingWidget(container, options = {}) {
   // Keyboard navigation on Basket Table: ArrowUp / ArrowDown to select row, Delete to remove
   const basketWrapEl = root.querySelector('#bw-basket-wrap');
   if (basketWrapEl) {
+    basketWrapEl.addEventListener('focus', () => {
+      const keys = getBasketRowKeys();
+      if (keys.length && (!state.selectedBasketKey || !keys.includes(state.selectedBasketKey))) {
+        state.selectedBasketKey = keys[0];
+        renderBasketTable();
+      }
+    });
     basketWrapEl.addEventListener('keydown', (e) => {
       const keys = getBasketRowKeys();
       if (!keys.length) return;
@@ -2050,15 +2255,24 @@ export async function mountBookingWidget(container, options = {}) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         const curIdx = keys.indexOf(state.selectedBasketKey);
-        const nextIdx = curIdx < 0 ? 0 : Math.min(keys.length - 1, curIdx + 1);
+        if (curIdx >= keys.length - 1) {
+          root.querySelector('#bw-btn-save-print')?.focus();
+          return;
+        }
+        const nextIdx = curIdx < 0 ? 0 : curIdx + 1;
         state.selectedBasketKey = keys[nextIdx];
         renderBasketTable();
         basketWrapEl.querySelector(`tr[data-bkey="${state.selectedBasketKey}"]`)?.scrollIntoView({ block: 'nearest' });
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         const curIdx = keys.indexOf(state.selectedBasketKey);
-        const prevIdx = curIdx < 0 ? keys.length - 1 : Math.max(0, curIdx - 1);
-        state.selectedBasketKey = keys[prevIdx];
+        if (curIdx <= 0) {
+          const descWrap = root.querySelector('#bw-main-desc-wrap');
+          if (descWrap && !descWrap.classList.contains('hidden')) elDesc.focus();
+          else elOtherDetail.focus();
+          return;
+        }
+        state.selectedBasketKey = keys[curIdx - 1];
         renderBasketTable();
         basketWrapEl.querySelector(`tr[data-bkey="${state.selectedBasketKey}"]`)?.scrollIntoView({ block: 'nearest' });
       } else if (e.key === 'Delete') {
@@ -2172,6 +2386,9 @@ export async function mountBookingWidget(container, options = {}) {
     if (!cln || !date) return;
 
     const grid = root.querySelector('#bw-slot-grid');
+    state.isLoadingSlots = true;
+    const saveBtnLoading = root.querySelector('#bw-btn-save-print');
+    if (saveBtnLoading) saveBtnLoading.disabled = true;
     grid.innerHTML = '<div class="text-muted">กำลังตรวจสอบตาราง Slot และรายชื่อคนไข้วันนี้...</div>';
 
     try {
@@ -2248,6 +2465,12 @@ export async function mountBookingWidget(container, options = {}) {
       renderDayPatientsList();
     } catch (err) {
       grid.innerHTML = `<div class="alert alert-danger">${escapeHtml(err.message)}</div>`;
+    } finally {
+      state.isLoadingSlots = false;
+      const saveBtnDone = root.querySelector('#bw-btn-save-print');
+      if (saveBtnDone && (!state.availability || state.availability.isWorkday !== false)) {
+        saveBtnDone.disabled = false;
+      }
     }
   }
 
@@ -2327,7 +2550,7 @@ export async function mountBookingWidget(container, options = {}) {
                   ? '<span class="badge badge-success">นัด Slot</span>'
                   : '<span class="badge badge-warning">รอตรวจ</span>';
             return `
-              <tr class="${rowCls}" data-day-oapp-id="${p.id}" data-day-past="${isPastDay ? '1' : '0'}" style="cursor:${isPastDay ? 'default' : 'pointer'};" title="${isPastDay ? 'เลยวันนัดแล้ว ไม่สามารถพิมพ์ใบนัดได้' : 'คลิกเพื่อดูและพิมพ์ใบนัด PDF'}">
+              <tr class="${rowCls}" data-day-oapp-id="${p.id}" data-day-past="${isPastDay ? '1' : '0'}">
                 <td class="col-fit font-mono"><strong>${escapeHtml(p.hn)}</strong></td>
                 <td class="col-fit">${escapeHtml(p.patientName)} ${isCurrentPt ? '<span class="badge badge-violet">ผู้ป่วยคนนี้</span>' : ''}</td>
                 <td class="col-fit"><span class="badge badge-primary">${escapeHtml(p.slotLabel)}</span></td>
@@ -2342,6 +2565,17 @@ export async function mountBookingWidget(container, options = {}) {
                           <polyline points="6 9 6 2 18 2 18 9"></polyline>
                           <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
                           <rect x="6" y="14" width="12" height="8"></rect>
+                        </svg>
+                      </button>
+                    ` : ''}
+                    ${!isPastDay && isSlotRow ? `
+                      <button type="button" class="btn-icon-move" data-move-day-id="${p.id}" title="ย้ายนัด / จัดการ LAB" aria-label="ย้ายนัด">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                          <line x1="16" y1="2" x2="16" y2="6"></line>
+                          <line x1="8" y1="2" x2="8" y2="6"></line>
+                          <line x1="3" y1="10" x2="21" y2="10"></line>
+                          <path d="M9 16l2 2 4-4"></path>
                         </svg>
                       </button>
                     ` : ''}
@@ -2362,19 +2596,36 @@ export async function mountBookingWidget(container, options = {}) {
       </table>
     `;
 
-    body.querySelectorAll('[data-day-oapp-id]').forEach(tr => {
-      tr.onclick = (e) => {
-        if (e.target.closest('[data-del-day-id]')) return;
-        const oid = Number(tr.dataset.dayOappId);
+    body.querySelectorAll('[data-print-day-id]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const oid = Number(btn.dataset.printDayId);
         if (oid < 0) {
           showToast('รายการนี้เป็นข้อมูลจำลอง (Mock Data) สำหรับทดสอบหน้าจอเท่านั้น', 'info');
           return;
         }
-        if (tr.dataset.dayPast === '1') {
-          showToast('ไม่สามารถพิมพ์ใบนัดที่เลยวันนัดแล้วได้', 'warning');
+        openA5PrintModal(oid, false);
+      };
+    });
+    body.querySelectorAll('[data-move-day-id]').forEach(btn => {
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        const moveId = Number(btn.dataset.moveDayId);
+        if (moveId < 0) {
+          showToast('รายการนี้เป็นข้อมูลจำลอง (Mock Data) ปิดสวิตช์ Mock เพื่อกลับสู่ข้อมูลจริง', 'info');
           return;
         }
-        openA5PrintModal(oid, false);
+        const actor = initialDct || currentUser?.dct || '';
+        const res = await openRescheduleOappModal({
+          oappId: moveId,
+          clinics: state.clinics,
+          scopeCln: lockCln ? elCln.value : '',
+          actorDct: actor,
+        });
+        if (res?.rescheduled) {
+          await syncViewAfterReschedule(res);
+          if (res.printAfter && res.id) openA5PrintModal(res.id, false);
+        }
       };
     });
     body.querySelectorAll('[data-del-day-id]').forEach(btn => {
@@ -2437,7 +2688,7 @@ export async function mountBookingWidget(container, options = {}) {
         : `<span class="badge badge-success">ว่าง ${s.remaining}</span>`;
 
       return `
-        <div class="${cls}" data-slot-id="${s.id}">
+        <div class="${cls}" data-slot-id="${s.id}" tabindex="0" role="radio" aria-checked="${isSelected ? 'true' : 'false'}" data-enter-ignore="1" title="ใช้ลูกศร ← / → เลือก Slot, กด Enter ไปช่องประเภทตรวจ">
           <div class="flex justify-between items-center gap-2">
             <div class="slot-time-title">${escapeHtml(s.slot_label)}</div>
             ${badgeHtml}
@@ -2447,7 +2698,8 @@ export async function mountBookingWidget(container, options = {}) {
       `;
     }).join('');
 
-    grid.querySelectorAll('.slot-card').forEach(card => {
+    const slotCards = [...grid.querySelectorAll('.slot-card')];
+    slotCards.forEach((card, idx) => {
       card.onclick = () => {
         const sid = Number(card.dataset.slotId);
         const found = visibleSlots.find(x => x.id === sid);
@@ -2463,6 +2715,28 @@ export async function mountBookingWidget(container, options = {}) {
           renderDayPatientsList();
         }
       };
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          if (!slotCards.length) return;
+          e.preventDefault();
+          const nextIdx = e.key === 'ArrowRight'
+            ? (idx + 1) % slotCards.length
+            : (idx - 1 + slotCards.length) % slotCards.length;
+          const nextCard = slotCards[nextIdx];
+          nextCard.click();
+          nextCard.focus();
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          focusOtherClinicInput();
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          focusActiveClinicBtn();
+        }
+      });
     });
 
     const stillValid = state.selectedSlot && visibleSlots.find(x => x.id === state.selectedSlot.id);
@@ -2472,6 +2746,12 @@ export async function mountBookingWidget(container, options = {}) {
       const firstOpen = visibleSlots.find(x => x.status !== 'full') || visibleSlots[0];
       if (firstOpen) selectSlot(firstOpen, false);
     }
+
+    if (state.pendingFocusFirstSlot && slotCards.length) {
+      state.pendingFocusFirstSlot = false;
+      slotCards[0].click();
+      slotCards[0].focus();
+    }
   }
 
   function selectSlot(slot, resetEdited = true) {
@@ -2479,7 +2759,9 @@ export async function mountBookingWidget(container, options = {}) {
     if (resetEdited) state.userEditedDesc = false;
 
     root.querySelectorAll('.slot-card').forEach(el => {
-      el.classList.toggle('selected', Number(el.dataset.slotId) === slot.id);
+      const isSelected = Number(el.dataset.slotId) === slot.id;
+      el.classList.toggle('selected', isSelected);
+      el.setAttribute('aria-checked', isSelected ? 'true' : 'false');
     });
 
     renderLabTimePills(slot, true);
@@ -2503,6 +2785,7 @@ export async function mountBookingWidget(container, options = {}) {
     }
     rebuildAutoDesc();
     renderBasketTable();
+    if (elDate.value) renderDateConflictBanner(elDate.value);
   }
 
   function renderLabTimePills(slot, autoSelectBalanced = false) {
@@ -2763,11 +3046,74 @@ export async function mountBookingWidget(container, options = {}) {
     };
   }
 
+  function parseTimeToMins(t) {
+    if (t === null || t === undefined || t === '') return null;
+    if (typeof t === 'number' && Number.isFinite(t) && t > 0) {
+      const h = Math.floor(t / 100);
+      const m = t % 100;
+      if (h >= 0 && h < 24 && m >= 0 && m < 60) return h * 60 + m;
+    }
+    const str = String(t).trim();
+    const m = str.match(/^(\d{1,2}):(\d{2})/);
+    if (m) return Number(m[1]) * 60 + Number(m[2]);
+    const num = Number(str);
+    if (Number.isFinite(num) && num > 0) {
+      const h = Math.floor(num / 100);
+      const mn = num % 100;
+      if (h >= 0 && h < 24 && mn >= 0 && mn < 60) return h * 60 + mn;
+    }
+    return null;
+  }
+
+  function findTimeOverlapsWithSelectedSlot(otherClinicAppts) {
+    if (!state.includeMainSlot || !state.selectedSlot || !otherClinicAppts?.length) return [];
+    const sStart = parseTimeToMins(state.selectedSlot.start_time || state.selectedSlot.startShort || state.selectedSlot.futime_int);
+    const sEnd = parseTimeToMins(state.selectedSlot.end_time) || (sStart !== null ? sStart + 60 : null);
+    if (sStart === null || sEnd === null) return [];
+    return otherClinicAppts.filter(a => {
+      const aMin = parseTimeToMins(a.futimeText || a.futime);
+      if (aMin === null) return false;
+      return aMin >= (sStart - 30) && aMin <= sEnd;
+    });
+  }
+
+  function getFutureSameClinicOtherDates(dateStr) {
+    const target = String(dateStr || '').slice(0, 10);
+    if (!state.patientAppointments?.length) return [];
+    return state.patientAppointments.filter(a => {
+      const fd = String(a.fudate || '').slice(0, 10);
+      if (!fd || fd < todayYmd || fd === target) return false;
+      if (Number(a.fuok) === 1) return false;
+      return isRowInCurrentClinic(a) && Number(a.slot_id || 0) > 0;
+    });
+  }
+
+  async function syncViewAfterReschedule(res) {
+    if (res?.newCln && !lockCln && res.newCln !== elCln.value) {
+      selectClinic(res.newCln, { reload: false, persist: true });
+    }
+    if (res?.newDate) {
+      state.selectedDate = res.newDate;
+      elDate.value = res.newDate;
+    }
+    if (state.patient?.hn) {
+      await lookupPatient(state.patient.hn, elVn.value, lockCln ? initialCln : elCln.value);
+    } else {
+      await Promise.all([load12MonthCalendar(), loadAvailability()]);
+    }
+    highlightSelectedDayInCalendar(false);
+  }
+
   function renderDateConflictBanner(dateStr) {
     const el = root.querySelector('#bw-conflict-alert');
     if (!el) return;
     const { sameClinicSlots, sameClinicNormal, otherClinicAppts } = getPatientDateConflicts(dateStr);
-    if (!sameClinicSlots.length && !sameClinicNormal.length && !otherClinicAppts.length) {
+    const timeOverlaps = findTimeOverlapsWithSelectedSlot(otherClinicAppts);
+    const futureOtherDates = (!sameClinicSlots.length && !sameClinicNormal.length)
+      ? getFutureSameClinicOtherDates(dateStr)
+      : [];
+
+    if (!sameClinicSlots.length && !sameClinicNormal.length && !otherClinicAppts.length && !futureOtherDates.length) {
       el.classList.add('hidden');
       el.innerHTML = '';
       return;
@@ -2792,7 +3138,14 @@ export async function mountBookingWidget(container, options = {}) {
         `<div><strong>ห้ามนัดซ้ำกับนัดแบบปกติ!</strong> ผู้ป่วยมีนัดแบบปกติของคลินิกนี้ในวันที่ ${escapeHtml(formatThaiDate(dateStr))} (${escapeHtml(details)}) อยู่แล้ว ไม่สามารถลงนัดซ้ำได้</div>`
       );
     }
-    if (otherClinicAppts.length > 0) {
+    if (timeOverlaps.length > 0) {
+      const ovList = timeOverlaps
+        .map(a => `${a.clinicName || a.cln} (เวลา ${a.futimeText || '-'})`)
+        .join(', ');
+      parts.push(
+        `<div style="color:#b91c1c;"><strong>⚠ เวลาชนกับ Slot ที่เลือก (${escapeHtml(state.selectedSlot?.slot_label || '')})!</strong> ผู้ป่วยมีนัดคลินิกอื่นช่วงเวลาใกล้เคียง/ทับซ้อนกัน — <strong>${escapeHtml(ovList)}</strong></div>`
+      );
+    } else if (otherClinicAppts.length > 0) {
       const others = otherClinicAppts
         .map(a => `${a.clinicName || a.cln}${a.futimeText && a.futimeText !== '-' ? ` (${a.futimeText})` : ''}`)
         .join(', ');
@@ -2800,10 +3153,35 @@ export async function mountBookingWidget(container, options = {}) {
         `<div><strong>แจ้งเตือนนัดซ้อนคลินิกอื่น:</strong> ผู้ป่วยมีนัดคลินิกอื่นในวันเดียวกัน — <strong>${escapeHtml(others)}</strong></div>`
       );
     }
+    if (futureOtherDates.length > 0) {
+      const exist = futureOtherDates[0];
+      parts.push(
+        `<div class="flex items-center gap-2" style="flex-wrap:wrap;">
+          <span><strong>หมายเหตุ:</strong> ผู้ป่วยมีนัดเดิมของคลินิกนี้อยู่แล้ววันที่ <strong>${escapeHtml(formatThaiDate(exist.fudate))}</strong> (${escapeHtml(exist.futimeText || '-')})</span>
+          <button type="button" class="btn btn-sm btn-warning" data-quick-reschedule-id="${exist.id}" style="padding:0.15rem 0.55rem; font-size:0.76rem;">ย้ายนัดเดิมแทน</button>
+        </div>`
+      );
+    }
 
-    const hasSameClinicDup = sameClinicSlots.length > 0 || sameClinicNormal.length > 0;
-    el.className = `alert ${hasSameClinicDup ? 'alert-danger' : 'alert-warning'}`;
-    el.innerHTML = `<div style="display:flex; flex-direction:column; gap:0.2rem;">${parts.join('')}</div>`;
+    const hasDanger = sameClinicSlots.length > 0 || sameClinicNormal.length > 0 || timeOverlaps.length > 0;
+    el.className = `alert ${hasDanger ? 'alert-danger' : 'alert-warning'}`;
+    el.innerHTML = `<div style="display:flex; flex-direction:column; gap:0.25rem;">${parts.join('')}</div>`;
+    el.querySelectorAll('[data-quick-reschedule-id]').forEach(btn => {
+      btn.onclick = async () => {
+        const oid = Number(btn.dataset.quickRescheduleId);
+        const actor = initialDct || currentUser?.dct || '';
+        const res = await openRescheduleOappModal({
+          oappId: oid,
+          clinics: state.clinics,
+          scopeCln: lockCln ? elCln.value : '',
+          actorDct: actor,
+        });
+        if (res?.rescheduled) {
+          await syncViewAfterReschedule(res);
+          if (res.printAfter && res.id) openA5PrintModal(res.id, false);
+        }
+      };
+    });
   }
 
   function isPastAppointmentDate(fudate) {
@@ -2971,6 +3349,9 @@ export async function mountBookingWidget(container, options = {}) {
               (isHiSlotPrep && !d.slotCln)
             );
             const canDel = (isSlotRow || isHiSlotPrep) && belongsToGetCln;
+            const rawClnStr = String(d.cln || '').trim();
+            const isSubOrder = rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2'));
+            const canMove = !isPast && isSlotRow && !isSubOrder && belongsToGetCln;
             if (isPast && !canDel) {
               return '<span class="text-muted text-sm" title="เลยวันนัดแล้ว ไม่สามารถพิมพ์ใบนัดได้">-</span>';
             }
@@ -2982,6 +3363,17 @@ export async function mountBookingWidget(container, options = {}) {
                       <polyline points="6 9 6 2 18 2 18 9"></polyline>
                       <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
                       <rect x="6" y="14" width="12" height="8"></rect>
+                    </svg>
+                  </button>
+                ` : ''}
+                ${canMove ? `
+                  <button type="button" class="btn-icon-move" data-act="move" title="ย้ายนัด / จัดการ LAB" aria-label="ย้ายนัด">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                      <path d="M9 16l2 2 4-4"></path>
                     </svg>
                   </button>
                 ` : ''}
@@ -3006,6 +3398,18 @@ export async function mountBookingWidget(container, options = {}) {
                 return;
               }
               openA5PrintModal(rowData.id, false);
+            } else if (act === 'move') {
+              const actor = initialDct || currentUser?.dct || '';
+              const res = await openRescheduleOappModal({
+                oappId: rowData.id,
+                clinics: state.clinics,
+                scopeCln: lockCln ? elCln.value : '',
+                actorDct: actor,
+              });
+              if (res?.rescheduled) {
+                await syncViewAfterReschedule(res);
+                if (res.printAfter && res.id) openA5PrintModal(res.id, false);
+              }
             } else if (act === 'del') {
               const isSlotRow = Boolean(rowData.slot_id && Number(rowData.slot_id) > 0);
               const isHiSlotPrep = Boolean(rowData.isHiSlotPrep);
@@ -3040,15 +3444,6 @@ export async function mountBookingWidget(container, options = {}) {
     });
     state.upcomingTable.on('pageLoaded', () => {
       state.upcomingTable.redraw(true);
-    });
-    state.upcomingTable.on('rowClick', (e, row) => {
-      if (e.target.closest('button')) return;
-      const d = row.getData();
-      if (isPastAppointmentDate(d.fudate)) {
-        showToast('ไม่สามารถพิมพ์ใบนัดที่เลยวันนัดแล้วได้', 'warning');
-        return;
-      }
-      openA5PrintModal(d.id, false);
     });
   }
 
@@ -3106,156 +3501,315 @@ export async function mountBookingWidget(container, options = {}) {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop slot-guide-modal';
     backdrop.innerHTML = `
-      <div class="modal-box wide" style="max-width:860px; max-height:92vh; display:flex; flex-direction:column; overflow:hidden;">
+      <div class="modal-box wide" style="max-width:920px; max-height:92vh; display:flex; flex-direction:column; overflow:hidden;">
         <div class="modal-header" style="background:linear-gradient(135deg, #0f2544 0%, #1d4ed8 100%); color:#fff; border-bottom:0;">
           <div class="flex items-center gap-2">
             <span style="display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:999px; background:rgba(255,255,255,0.2); font-weight:900; font-size:1rem;">?</span>
             <div>
-              <h3 class="card-title" style="color:#fff; margin:0; font-size:1.05rem;">คู่มือการใช้งานระบบนัดหมายแบบ Slot Time</h3>
-              <div style="font-size:0.78rem; color:#bae6fd;">สรุปโครงสร้างหน้าจอ ขั้นตอนการนัด ความหมายสี และกฎความปลอดภัยทั้งหมด</div>
+              <h3 class="card-title" style="color:#fff; margin:0; font-size:1.05rem;">คู่มือการใช้งานระบบจัดการนัดผู้ป่วยตามเวลา (Slot Time)</h3>
+              <div style="font-size:0.78rem; color:#bae6fd;">สรุปโครงสร้างหน้าจอ คีย์ลัด การย้ายนัด กฎความปลอดภัย และ Flow การทำงานของระบบ</div>
             </div>
           </div>
           <button type="button" class="btn btn-sm" id="sg-close" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3);">ปิด</button>
         </div>
 
-        <div class="modal-body" style="overflow-y:auto; padding:1rem 1.2rem; display:flex; flex-direction:column; gap:0.95rem; background:#f8fafc;">
-          <!-- 1. Zone Color Map matching the live UI -->
-          <div>
-            <div class="guide-sec-title">1. โครงสร้างหน้าจอแยกตามสีโซน (มองเห็นครบในหน้าเดียว)</div>
-            <div class="guide-zones-grid">
-              <div class="guide-zone-card" style="border-top:3.5px solid #0f2544; background:#f0f4fa;">
-                <div class="guide-zone-badge" style="background:#0f2544; color:#fff;">โซนซ้าย (Navy)</div>
-                <strong>ปฏิทินนัด 3 เดือน</strong>
-                <div class="text-sm text-muted">เลือกวันทำการ • ล็อกวันหยุดอัตโนมัติ • แสดงกรอบสีวันที่มีนัดเดิมของผู้ป่วย</div>
-              </div>
-              <div class="guide-zone-card" style="border-top:3.5px solid #0284c7; background:#f0f9ff;">
-                <div class="guide-zone-badge" style="background:#0284c7; color:#fff;">โซนกลางบน (ฟ้า)</div>
-                <strong>เลือกช่วงเวลา Slot</strong>
-                <div class="text-sm text-muted">แสดงคิวเป็นรูปคนแถวละ 10 คน • แจ้งเตือนหากนัดซ้อนคลินิกเดิมหรือคลินิกอื่น</div>
-              </div>
-              <div class="guide-zone-card" style="border-top:3.5px solid #4f46e5; background:#eef2ff;">
-                <div class="guide-zone-badge" style="background:#4f46e5; color:#fff;">โซนกลางล่าง (Indigo)</div>
-                <strong>ตารางรายชื่อ &amp; นัดของ HN</strong>
-                <div class="text-sm text-muted">สลับแท็บดูรายชื่อวันนี้ หรือรายการนัดล่วงหน้าของ HN (ซ่อนนัดที่ผ่านมาแล้ว)</div>
-              </div>
-              <div class="guide-zone-card" style="border-top:3.5px solid #16a34a; background:#f0fdf4;">
-                <div class="guide-zone-badge" style="background:#16a34a; color:#fff;">โซนขวา (เขียว)</div>
-                <strong>สั่ง LAB / X-RAY &amp; บันทึก</strong>
-                <div class="text-sm text-muted">พิมพ์ 7/8 สั่งตรวจ • ตรวจรายการในตารางรวม • กดบันทึกและพิมพ์ใบนัด A5</div>
-              </div>
-            </div>
-          </div>
+        <!-- Guide Tabs -->
+        <div class="guide-tab-bar" role="tablist">
+          <button type="button" class="guide-tab-btn active" data-gtab="manual" role="tab" aria-selected="true">คู่มือการใช้งาน &amp; คีย์ลัด</button>
+          <button type="button" class="guide-tab-btn" data-gtab="flow" role="tab" aria-selected="false">Flow การทำงานของระบบ</button>
+        </div>
 
-          <!-- 2. 4 Easy Steps + Keyboard Shortcuts -->
-          <div>
-            <div class="guide-sec-title">2. ขั้นตอนการลงนัดหมาย &amp; คีย์ลัดที่ช่วยให้ทำงานเร็ว</div>
-            <div class="guide-steps-grid">
-              <div class="guide-step-card">
-                <span class="guide-step-num" style="background:#0f2544;">1</span>
-                <div>
-                  <strong>เลือกวันที่จากปฏิทินด้านซ้าย</strong>
-                  <div class="text-sm text-muted">เลือกวันทำการ (วันหยุด/เสาร์-อาทิตย์คลิกไม่ได้) สังเกต <strong>กรอบสีเขียว</strong> = มีนัด Slot แล้ว, <strong>กรอบสีเหลือง</strong> = มีนัดคลินิกอื่น</div>
+        <div class="modal-body" style="overflow-y:auto; padding:1rem 1.2rem; background:#f8fafc;">
+          <!-- ==================== TAB 1: USER MANUAL ==================== -->
+          <div id="sg-panel-manual" style="display:flex; flex-direction:column; gap:0.95rem;">
+            <!-- 1. Zone Color Map -->
+            <div>
+              <div class="guide-sec-title">1. โครงสร้างหน้าจอแยกตามสีโซน (มองเห็นครบในหน้าเดียว)</div>
+              <div class="guide-zones-grid">
+                <div class="guide-zone-card" style="border-top:3.5px solid #0f2544; background:#f0f4fa;">
+                  <div class="guide-zone-badge" style="background:#0f2544; color:#fff;">โซนซ้าย (Navy)</div>
+                  <strong>ปฏิทินนัด 3 เดือน</strong>
+                  <div class="text-sm text-muted">เลือกวันทำการ • ล็อกวันหยุดอัตโนมัติ • แสดงกรอบสีวันที่มีนัดเดิมของผู้ป่วย</div>
                 </div>
-              </div>
-              <div class="guide-step-card">
-                <span class="guide-step-num" style="background:#0284c7;">2</span>
-                <div>
-                  <strong>คลิกการ์ดช่วงเวลา Slot ที่ต้องการ</strong>
-                  <div class="text-sm text-muted">ดูจำนวนว่างจากรูปคน (<strong style="color:#15803d;">เขียว = มีนัดแล้ว</strong> / <strong>ขาว = ว่าง</strong>) คลิกการ์ดเพื่อเลือกช่วงเวลาและกรองรายชื่อคนไข้ใน Slot นั้น</div>
+                <div class="guide-zone-card" style="border-top:3.5px solid #0284c7; background:#f0f9ff;">
+                  <div class="guide-zone-badge" style="background:#0284c7; color:#fff;">โซนกลางบน (ฟ้า)</div>
+                  <strong>เลือกช่วงเวลา Slot</strong>
+                  <div class="text-sm text-muted">แสดงคิวเป็นรูปคน • แจ้งเตือนหากนัดซ้ำคลินิกเดิม เวลาชนข้ามคลินิก หรือมีนัดเดิมให้กดย้ายได้ทันที</div>
                 </div>
-              </div>
-              <div class="guide-step-card">
-                <span class="guide-step-num" style="background:#16a34a;">3</span>
-                <div>
-                  <strong>เพิ่มนัด LAB (7) หรือ X-RAY (8) (ถ้ามี)</strong>
-                  <div class="text-sm text-muted">พิมพ์ <code>7</code> (LAB) หรือ <code>8</code> (X-RAY) → พิมพ์คำค้นสั้นๆ เช่น <code>cr</code>, <code>cbc</code>, <code>cxr</code> กด <strong>Enter</strong> เลือกทันที • ในตารางรวมใช้ <strong>↑/↓</strong> เลือกแถวและกด <strong>Del</strong> เพื่อลบได้</div>
+                <div class="guide-zone-card" style="border-top:3.5px solid #4f46e5; background:#eef2ff;">
+                  <div class="guide-zone-badge" style="background:#4f46e5; color:#fff;">โซนกลางล่าง (Indigo)</div>
+                  <strong>ตารางนัดของ HN &amp; รายชื่อวันนี้</strong>
+                  <div class="text-sm text-muted">เปิดเริ่มต้นที่แท็บรายการนัดของ HN (กรองนัดคลินิกนี้) • มีปุ่ม พิมพ์ / ย้ายนัด / ลบ ชัดเจน</div>
                 </div>
-              </div>
-              <div class="guide-step-card">
-                <span class="guide-step-num" style="background:#4f46e5;">4</span>
-                <div>
-                  <strong>กด "บันทึกและพิมพ์ใบนัด"</strong>
-                  <div class="text-sm text-muted">บันทึกเข้า HIS และเปิดใบนัด A5 ทันที ใบนัดแสดง<strong>เวลานัดหมายแรกสุดตัวใหญ่</strong> (เช่น LAB 07:00 น.) เรียงขั้นตอน 1 → 2 → 3 อ่านง่ายเหมาะกับผู้สูงวัย</div>
+                <div class="guide-zone-card" style="border-top:3.5px solid #16a34a; background:#f0fdf4;">
+                  <div class="guide-zone-badge" style="background:#16a34a; color:#fff;">โซนขวา (เขียว)</div>
+                  <strong>สั่ง LAB / X-RAY &amp; บันทึก</strong>
+                  <div class="text-sm text-muted">พิมพ์ 7/8 สั่งตรวจ (หรือกด F9) • ตรวจตารางรวม • เลือกติ๊กพิมพ์ใบนัด แล้วกด บันทึก (F10)</div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- 3. Step-by-Step Schedule Table -->
-          <div>
-            <div class="guide-sec-title">3. ตารางเวลานัดตรวจ + เจาะเลือด (LAB) + เอกซเรย์ (X-RAY) แบบขั้นบันได</div>
-            <div class="guide-table-wrap" style="background:#fff;">
-              <table class="guide-table">
-                <thead>
-                  <tr>
-                    <th>ช่วงเวลาตรวจ (Slot)</th>
-                    <th>เวลานัดเจาะเลือด (LAB)</th>
-                    <th>เวลานัดเอกซเรย์ (X-RAY)</th>
-                    <th>เหตุผลการกระจายเวลา</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><span class="badge badge-success">09:00 - 10:00 น.</span></td>
-                    <td><span class="badge badge-warning">06:30 / 07:00 / 07:30</span></td>
-                    <td><span class="badge badge-indigo">08:00 น.</span> (ก่อน 1 ชม.)</td>
-                    <td>เจาะเลือดเสร็จรอผลทันพบแพทย์ 09:00 น.</td>
-                  </tr>
-                  <tr>
-                    <td><span class="badge badge-success">10:00 - 11:00 น.</span></td>
-                    <td><span class="badge badge-warning">07:30 / 08:00 / 08:30</span></td>
-                    <td><span class="badge badge-indigo">09:00 น.</span> (ก่อน 1 ชม.)</td>
-                    <td>ลดความแออัดห้องเจาะเลือดช่วง 06:30–07:00 น.</td>
-                  </tr>
-                  <tr>
-                    <td><span class="badge badge-success">11:00 - 12:00 น.</span></td>
-                    <td><span class="text-muted">ไม่แนะนำเจาะเลือดงดอาหาร</span></td>
-                    <td><span class="badge badge-indigo">10:00 น.</span> (ก่อน 1 ชม.)</td>
-                    <td>เหมาะสำหรับนัดติดตามอาการ / รับยา / X-RAY</td>
-                  </tr>
-                  <tr>
-                    <td><span class="badge badge-success">13:00 - 14:00 น.</span></td>
-                    <td><span class="text-muted">ไม่แนะนำเจาะเลือดงดอาหาร</span></td>
-                    <td><span class="badge badge-indigo">11:00 น.</span> (เลี่ยงพักเที่ยง)</td>
-                    <td>พักเที่ยง 12:00–13:00 น. จึงนัด X-RAY ก่อนพัก</td>
-                  </tr>
-                </tbody>
-              </table>
+            <!-- 2. Steps & Keyboard Shortcuts -->
+            <div>
+              <div class="guide-sec-title">2. ขั้นตอนการลงนัดหมาย &amp; การย้ายนัด</div>
+              <div class="guide-steps-grid">
+                <div class="guide-step-card">
+                  <span class="guide-step-num" style="background:#0f2544;">1</span>
+                  <div>
+                    <strong>เลือกคลินิก &amp; ช่วงเวลา Slot</strong>
+                    <div class="text-sm text-muted">เมื่อเปิดหน้าและมีคลินิกแล้ว ระบบโฟกัสที่ Slot ทันที ใช้ลูกศร <strong>← / →</strong> เลือก Slot และกด <strong>Enter</strong> เพื่อไปช่องสั่งตรวจ</div>
+                  </div>
+                </div>
+                <div class="guide-step-card">
+                  <span class="guide-step-num" style="background:#16a34a;">2</span>
+                  <div>
+                    <strong>เพิ่มนัด LAB (7) / X-RAY (8) (F9)</strong>
+                    <div class="text-sm text-muted">กด <strong>F9</strong> มาช่องประเภทตรวจ • กด <strong>Enter</strong> เปิด list และกด <strong>Enter</strong> อีกครั้งเพื่อเลือก (หรือพิมพ์ <code>7</code>/<code>8</code>) • กด <strong>Ins</strong> เพื่อเลือกชุด Lab Routine</div>
+                  </div>
+                </div>
+                <div class="guide-step-card">
+                  <span class="guide-step-num" style="background:#0284c7;">3</span>
+                  <div>
+                    <strong>กดบันทึก (F10) &amp; ยืนยันรายละเอียด</strong>
+                    <div class="text-sm text-muted">ติ๊ก/ไม่ติ๊กช่อง <strong>พิมพ์ใบนัด</strong> ข้างปุ่มบันทึกได้ตามต้องการ • เมื่อกด <strong>F10</strong> จะขึ้นหน้าต่างสรุปรายการ กด <strong>Enter</strong> เพื่อยืนยันทันที</div>
+                  </div>
+                </div>
+                <div class="guide-step-card">
+                  <span class="guide-step-num" style="background:#d97706;">4</span>
+                  <div>
+                    <strong>ย้ายนัด &amp; จัดการ LAB ในหน้าเดียว</strong>
+                    <div class="text-sm text-muted">กดปุ่ม <strong>ย้ายนัด (ไอคอนสีเหลืองข้าง Printer)</strong> เพื่อเปลี่ยนคลินิก/วัน/Slot ว่าง พร้อมติ๊กย้ายหรือลบ LAB/X-RAY/คลินิกอื่นเดิม และเพิ่ม LAB ใหม่ได้ทันที</div>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
 
-          <!-- 4. Color Legend & Safety Rules -->
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:0.75rem;">
+            <!-- 2b. Keyboard Shortcuts Bar -->
             <div class="guide-info-box">
-              <div class="guide-sec-title" style="margin-bottom:0.45rem;">4. ความหมายสีและสัญลักษณ์ทั้งหมด</div>
-              <div class="guide-swatch-list">
-                <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fff; border:2.5px solid #16a34a;"></span><span><strong>ปฏิทินกรอบเขียว:</strong> ผู้ป่วยมีนัดแบบ Slot ในวันนั้น</span></div>
-                <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fff; border:2.5px solid #eab308;"></span><span><strong>ปฏิทินกรอบเหลือง:</strong> ผู้ป่วยมีนัดคลินิกอื่นในวันนั้น</span></div>
-                <div class="guide-swatch-row"><span class="guide-swatch" style="background:#dcfce7; border:1px solid #16a34a;"></span><span><strong>แถวสีเขียวอ่อน:</strong> รายการนัดแบบ Slot Time</span></div>
-                <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fff; border:1px solid #94a3b8;"></span><span><strong>แถวสีขาว:</strong> ผู้ป่วยมาตามนัดแล้ว (มาตามนัด)</span></div>
-                <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fce7f3; border:1px solid #db2777;"></span><span><strong>แถวสีชมพู:</strong> เลยวันนัดแล้วและยังไม่มา (ไม่มาตามนัด)</span></div>
+              <div class="guide-sec-title" style="margin-bottom:0.45rem;">คีย์ลัดหลักสำหรับทำงานเร็ว</div>
+              <div class="guide-kbd-grid">
+                <div class="guide-kbd-item"><kbd>←</kbd> <kbd>→</kbd><span>เลื่อนเลือกคลินิก / Slot (และย้อนกลับเมื่อช่องว่าง)</span></div>
+                <div class="guide-kbd-item"><kbd>↑</kbd> <kbd>↓</kbd><span>เลื่อนขึ้น-ลงระหว่างโซน และเลือกแถวในตารางรวม (มีลูกศร ▶)</span></div>
+                <div class="guide-kbd-item"><kbd>F9</kbd><span>ข้ามมาช่องเพิ่มนัด LAB (7) / X-RAY (8) ทันที</span></div>
+                <div class="guide-kbd-item"><kbd>Ins</kbd><span>เปิดหน้าต่างเลือกชุด Lab Routine</span></div>
+                <div class="guide-kbd-item"><kbd>Del</kbd><span>ลบแถวที่เลือกอยู่ในตารางรายการนัดรวม</span></div>
+                <div class="guide-kbd-item"><kbd>F10</kbd> → <kbd>Enter</kbd><span>เปิดหน้าต่างยืนยันบันทึก และกด Enter เพื่อยืนยันทันที</span></div>
               </div>
             </div>
 
-            <div class="guide-info-box">
-              <div class="guide-sec-title" style="margin-bottom:0.45rem;">5. ระบบป้องกันข้อผิดพลาด &amp; สิทธิ์การใช้งาน</div>
-              <ul class="text-sm" style="margin:0; padding-left:1.15rem; line-height:1.72; color:#334155;">
-                <li><strong>ห้ามนัด Slot ซ้อนคลินิกเดิม:</strong> ระบบบล็อกอัตโนมัติทั้งหน้าจอและเซิร์ฟเวอร์หากมีนัด Slot คลินิกนี้ในวันนั้นอยู่แล้ว</li>
-                <li><strong>แจ้งเตือนซ้อนคลินิกอื่น:</strong> แสดงแถบสีเหลืองและถามยืนยันก่อนบันทึกหากวันนั้นมีนัดคลินิกอื่น</li>
-                <li><strong>ป้องกันสั่ง LAB / X-RAY ซ้ำ:</strong> ห้ามสั่งรายการเดียวกันซ้ำในวันเดียว และตัดรายการที่มีคำว่า "ยกเลิก" ออก</li>
-                <li><strong>พิมพ์ &amp; ลบนัด:</strong> รายการที่เลยวันนัดแล้วพิมพ์ไม่ได้ • ลบได้เฉพาะนัด Slot ของคลินิกนี้เท่านั้น (บันทึก Audit Log ทุกครั้ง)</li>
-              </ul>
+            <!-- 3. Step-by-Step Schedule Table -->
+            <div>
+              <div class="guide-sec-title">3. ตารางเวลานัดตรวจ + เจาะเลือด (LAB) + เอกซเรย์ (X-RAY) แบบขั้นบันได</div>
+              <div class="guide-table-wrap" style="background:#fff;">
+                <table class="guide-table">
+                  <thead>
+                    <tr>
+                      <th>ช่วงเวลาตรวจ (Slot)</th>
+                      <th>เวลานัดเจาะเลือด (LAB)</th>
+                      <th>เวลานัดเอกซเรย์ (X-RAY)</th>
+                      <th>เหตุผลการกระจายเวลา</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><span class="badge badge-success">09:00 - 10:00 น.</span></td>
+                      <td><span class="badge badge-warning">06:30 / 07:00 / 07:30</span></td>
+                      <td><span class="badge badge-indigo">08:00 น.</span> (ก่อน 1 ชม.)</td>
+                      <td>เจาะเลือดเสร็จรอผลทันพบแพทย์ 09:00 น.</td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge badge-success">10:00 - 11:00 น.</span></td>
+                      <td><span class="badge badge-warning">07:30 / 08:00 / 08:30</span></td>
+                      <td><span class="badge badge-indigo">09:00 น.</span> (ก่อน 1 ชม.)</td>
+                      <td>ลดความแออัดห้องเจาะเลือดช่วง 06:30–07:00 น.</td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge badge-success">11:00 - 12:00 น.</span></td>
+                      <td><span class="text-muted">ไม่แนะนำเจาะเลือดงดอาหาร</span></td>
+                      <td><span class="badge badge-indigo">10:00 น.</span> (ก่อน 1 ชม.)</td>
+                      <td>เหมาะสำหรับนัดติดตามอาการ / รับยา / X-RAY</td>
+                    </tr>
+                    <tr>
+                      <td><span class="badge badge-success">13:00 - 14:00 น.</span></td>
+                      <td><span class="text-muted">ไม่แนะนำเจาะเลือดงดอาหาร</span></td>
+                      <td><span class="badge badge-indigo">11:00 น.</span> (เลี่ยงพักเที่ยง)</td>
+                      <td>พักเที่ยง 12:00–13:00 น. จึงนัด X-RAY ก่อนพัก</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 4. Color Legend & Safety Rules -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:0.75rem;">
+              <div class="guide-info-box">
+                <div class="guide-sec-title" style="margin-bottom:0.45rem;">4. ความหมายสีและสัญลักษณ์</div>
+                <div class="guide-swatch-list">
+                  <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fff; border:2.5px solid #16a34a;"></span><span><strong>ปฏิทินกรอบเขียว:</strong> ผู้ป่วยมีนัดแบบ Slot ในวันนั้น</span></div>
+                  <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fff; border:2.5px solid #eab308;"></span><span><strong>ปฏิทินกรอบเหลือง:</strong> ผู้ป่วยมีนัดคลินิกอื่นในวันนั้น</span></div>
+                  <div class="guide-swatch-row"><span class="guide-swatch" style="background:#dcfce7; border:1px solid #16a34a;"></span><span><strong>แถวสีเขียวอ่อน:</strong> รายการนัดแบบ Slot Time</span></div>
+                  <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fff; border:1px solid #94a3b8;"></span><span><strong>แถวสีขาว:</strong> ผู้ป่วยมาตามนัดแล้ว</span></div>
+                  <div class="guide-swatch-row"><span class="guide-swatch" style="background:#fce7f3; border:1px solid #db2777;"></span><span><strong>แถวสีชมพู:</strong> เลยวันนัดแล้วและยังไม่มา</span></div>
+                </div>
+              </div>
+
+              <div class="guide-info-box">
+                <div class="guide-sec-title" style="margin-bottom:0.45rem;">5. ระบบป้องกันข้อผิดพลาด &amp; สิทธิ์การใช้งาน</div>
+                <ul class="text-sm" style="margin:0; padding-left:1.15rem; line-height:1.72; color:#334155;">
+                  <li><strong>ห้ามนัดซ้ำคลินิกเดิม:</strong> บล็อกทั้งหน้าจอและเซิร์ฟเวอร์หากมีนัดของคลินิกนี้ในวันเดียวกันอยู่แล้ว</li>
+                  <li><strong>ตรวจเวลาชนข้ามคลินิก:</strong> แจ้งเตือนสีแดงทันทีหากเวลาของนัดคลินิกอื่นทับซ้อนกับ Slot ที่เลือก</li>
+                  <li><strong>กันเผลอนัดใหม่แทนย้ายนัด:</strong> หากผู้ป่วยมีนัดเดิมของคลินิกนี้ในวันอื่น จะมีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong></li>
+                  <li><strong>ดักจับรายการค้างก่อนบันทึก:</strong> เตือนทันทีหากพิมพ์ LAB/X-RAY ค้างไว้แล้วยังไม่ได้กด <code>+ เพิ่ม</code></li>
+                  <li><strong>ลบ/ย้ายรายการร่วม:</strong> จัดการได้ทั้ง LAB, X-RAY, หัตถการ และคลินิกอื่นที่สร้างจาก HiSlot-Web (บันทึก Audit Log ทุกครั้ง)</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== TAB 2: SYSTEM FLOW ==================== -->
+          <div id="sg-panel-flow" class="hidden" style="display:flex; flex-direction:column; gap:1rem;">
+            <!-- Flow 1: New Booking -->
+            <div class="guide-flow-section">
+              <div class="guide-flow-head" style="border-left:4px solid #0284c7;">
+                <strong>Flow 1: ขั้นตอนการลงนัดหมายใหม่ (New Slot Booking)</strong>
+                <span class="badge badge-primary">ใช้งานหลัก</span>
+              </div>
+              <div class="guide-flow-track">
+                <div class="guide-flow-node">
+                  <div class="guide-flow-step">1</div>
+                  <div class="guide-flow-title">รับ HN / เลือกคลินิก</div>
+                  <div class="guide-flow-desc">โหลดประวัติผู้ป่วยและนัดล่วงหน้า อัตโนมัติโฟกัสที่ Slot</div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node">
+                  <div class="guide-flow-step">2</div>
+                  <div class="guide-flow-title">เลือกวัน &amp; Slot ว่าง</div>
+                  <div class="guide-flow-desc">ข้ามวันหยุดอัตโนมัติ • เลือกช่วงเวลาด้วย <code>← / →</code></div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node">
+                  <div class="guide-flow-step">3</div>
+                  <div class="guide-flow-title">สั่ง LAB / X-RAY (ถ้ามี)</div>
+                  <div class="guide-flow-desc">กด <code>F9</code> พิมพ์ 7/8 หรือกด <code>Ins</code> เลือก Lab Routine</div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node is-check">
+                  <div class="guide-flow-step">4</div>
+                  <div class="guide-flow-title">ตรวจเช็กความปลอดภัย</div>
+                  <div class="guide-flow-desc">กันนัดซ้ำ • เตือนเวลาชนข้ามคลินิก • ดักจับรายการค้างในช่อง</div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node is-done">
+                  <div class="guide-flow-step">5</div>
+                  <div class="guide-flow-title">ยืนยัน &amp; บันทึก (F10)</div>
+                  <div class="guide-flow-desc">ตรวจสรุปใน Modal กด <code>Enter</code> → บันทึก HIS + พิมพ์ใบนัด A5</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Flow 2: Reschedule & LAB Planning -->
+            <div class="guide-flow-section">
+              <div class="guide-flow-head" style="border-left:4px solid #d97706;">
+                <strong>Flow 2: ขั้นตอนการย้ายนัด &amp; จัดการ LAB (Reschedule Planning)</strong>
+                <span class="badge badge-warning">ปุ่มสีเหลืองข้าง Printer</span>
+              </div>
+              <div class="guide-flow-track">
+                <div class="guide-flow-node">
+                  <div class="guide-flow-step" style="background:#d97706;">1</div>
+                  <div class="guide-flow-title">เปิดหน้าต่างย้ายนัด</div>
+                  <div class="guide-flow-desc">คลิกปุ่มย้ายนัดข้าง Printer หรือปุ่ม <strong>"ย้ายนัดเดิมแทน"</strong></div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node">
+                  <div class="guide-flow-step" style="background:#d97706;">2</div>
+                  <div class="guide-flow-title">เลือกปลายทางใหม่</div>
+                  <div class="guide-flow-desc">เลือกคลินิก • วันที่ใหม่ (มีปุ่มเลื่อนเร็ว) • Slot ที่ว่าง</div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node">
+                  <div class="guide-flow-step" style="background:#d97706;">3</div>
+                  <div class="guide-flow-title">จัดการรายการร่วม</div>
+                  <div class="guide-flow-desc">ติ๊ก <strong>ย้ายไปด้วย</strong> หรือเอาออกเพื่อ <strong>ลบ</strong> (LAB/X-RAY/คลินิกอื่น) + เพิ่ม LAB ใหม่</div>
+                </div>
+                <div class="guide-flow-arrow">→</div>
+                <div class="guide-flow-node is-done">
+                  <div class="guide-flow-step" style="background:#16a34a;">4</div>
+                  <div class="guide-flow-title">บันทึก Transaction เดียว</div>
+                  <div class="guide-flow-desc">อัปเดตฐานข้อมูลพร้อม Audit Log • Sync หน้าหลัก • พิมพ์ใบนัดใหม่</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Flow 3: Conflict & Delete Protection -->
+            <div class="guide-flow-section">
+              <div class="guide-flow-head" style="border-left:4px solid #dc2626;">
+                <strong>Flow 3: เงื่อนไขการแจ้งเตือน &amp; สิทธิ์การยกเลิก/ลบนัด</strong>
+                <span class="badge badge-danger">ความปลอดภัยข้อมูล HIS</span>
+              </div>
+              <div class="guide-rule-cards">
+                <div class="guide-rule-card" style="border-top:3px solid #dc2626;">
+                  <strong style="color:#b91c1c;">บล็อกห้ามบันทึกทันที</strong>
+                  <ul class="text-sm" style="margin:0.35rem 0 0; padding-left:1.1rem; line-height:1.65;">
+                    <li>วันหยุดราชการ / เสาร์-อาทิตย์</li>
+                    <li>นัดซ้ำคลินิกเดิมในวันเดียวกัน (ทั้ง Slot และนัดปกติ)</li>
+                    <li>สั่งรายการ LAB / X-RAY เดิมซ้ำในวันเดียวกัน</li>
+                  </ul>
+                </div>
+                <div class="guide-rule-card" style="border-top:3px solid #d97706;">
+                  <strong style="color:#b45309;">แจ้งเตือนก่อนยืนยัน</strong>
+                  <ul class="text-sm" style="margin:0.35rem 0 0; padding-left:1.1rem; line-height:1.65;">
+                    <li>มีนัดคลินิกอื่นในวันเดียวกัน / <strong>เวลาชนกับ Slot ที่เลือก</strong></li>
+                    <li>ผู้ป่วยมีนัด Slot เดิมของคลินิกนี้ในวันอื่น (แนะนำให้ย้ายแทน)</li>
+                    <li>Slot เต็มโควต้าแล้ว หรือมีรายการค้างในช่องยังไม่ได้กด + เพิ่ม</li>
+                  </ul>
+                </div>
+                <div class="guide-rule-card" style="border-top:3px solid #16a34a;">
+                  <strong style="color:#15803d;">สิทธิ์การลบ &amp; ยกเลิกนัด</strong>
+                  <ul class="text-sm" style="margin:0.35rem 0 0; padding-left:1.1rem; line-height:1.65;">
+                    <li>ลบได้เฉพาะนัดที่สร้างจาก <strong>Slot / HiSlot-Web</strong></li>
+                    <li>ลบนัดหลักสามารถติ๊กลบ LAB / X-RAY / คลินิกอื่นร่วมได้พร้อมกัน</li>
+                    <li>นัดเดิมที่คีย์จาก HIS โดยตรงจะถูกล็อกไม่ให้ลบ และเก็บ Audit Log ทุกครั้ง</li>
+                  </ul>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
         <div class="modal-footer" style="justify-content:space-between; background:#fff;">
-          <span class="text-sm text-muted">ทิป: ชี้เมาส์หรือคลิกที่คอลัมน์ "หมายเหตุ / รายละเอียด" เพื่อดูข้อความเต็มได้ทุกตาราง</span>
+          <span class="text-sm text-muted">ทิป: กด <kbd>F9</kbd> สั่ง LAB/X-RAY • กด <kbd>F10</kbd> บันทึก • กด <kbd>Esc</kbd> ปิดหน้าต่าง</span>
           <button type="button" class="btn btn-primary" id="sg-ok">เข้าใจแล้ว</button>
         </div>
       </div>
     `;
-    const close = () => backdrop.remove();
+
+    const close = () => {
+      document.removeEventListener('keydown', onEsc);
+      backdrop.remove();
+    };
+    const onEsc = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onEsc);
+
+    const panelManual = backdrop.querySelector('#sg-panel-manual');
+    const panelFlow = backdrop.querySelector('#sg-panel-flow');
+    backdrop.querySelectorAll('[data-gtab]').forEach(btn => {
+      btn.onclick = () => {
+        const isFlow = btn.dataset.gtab === 'flow';
+        backdrop.querySelectorAll('[data-gtab]').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        panelManual.classList.toggle('hidden', isFlow);
+        panelFlow.classList.toggle('hidden', !isFlow);
+      };
+    });
+
     backdrop.querySelector('#sg-close').onclick = close;
     backdrop.querySelector('#sg-ok').onclick = close;
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
@@ -3267,11 +3821,158 @@ export async function mountBookingWidget(container, options = {}) {
   elDate.onchange = () => selectAppointmentDate(elDate.value, true);
   elDesc.oninput = () => { state.userEditedDesc = true; updateDescCounter(); };
 
+  function openConfirmSaveModal({
+    patient,
+    dateYmd,
+    clinicName,
+    slotLabel,
+    includeMainSlot,
+    mainDesc,
+    basketItems,
+    printAfter,
+    warnings = [],
+  }) {
+    return new Promise((resolve) => {
+      document.querySelector('#bw-confirm-save-modal')?.remove();
+
+      const itemRows = [];
+      if (includeMainSlot) {
+        itemRows.push(`
+          <tr>
+            <td><span class="badge badge-success">Slot</span></td>
+            <td><strong>${escapeHtml(clinicName)}</strong></td>
+            <td class="font-mono" style="text-align:center;">${escapeHtml(slotLabel || '-')}</td>
+            <td>${escapeHtml(mainDesc || '-')}</td>
+          </tr>
+        `);
+      }
+      for (const it of basketItems) {
+        const badge =
+          it.kind === 'LAB' ? '<span class="badge badge-warning">LAB</span>' :
+          it.kind === 'XRAY' ? '<span class="badge badge-indigo">X-RAY</span>' :
+          it.kind === 'PRCD' ? '<span class="badge badge-violet">หัตถการ</span>' :
+          '<span class="badge badge-neutral">คลินิกอื่น</span>';
+        itemRows.push(`
+          <tr>
+            <td>${badge}</td>
+            <td>${escapeHtml(it.name)}</td>
+            <td class="font-mono" style="text-align:center;">${escapeHtml(it.futime || '-')}</td>
+            <td>${escapeHtml(it.dscrptn || '-')}</td>
+          </tr>
+        `);
+      }
+
+      const warnHtml = warnings.length
+        ? `<div class="alert alert-warning" style="margin-bottom:0.75rem; font-size:0.86rem;">
+            ${warnings.map(w => `<div>• ${escapeHtml(w)}</div>`).join('')}
+          </div>`
+        : '';
+
+      const backdrop = document.createElement('div');
+      backdrop.id = 'bw-confirm-save-modal';
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML = `
+        <div class="modal-box" style="max-width:620px;">
+          <div class="modal-header" style="background:linear-gradient(90deg,#f0fdf4,#f8fafc); border-bottom-color:#bbf7d0;">
+            <h3 class="card-title" style="color:#14532d; margin:0;">ยืนยันการบันทึกนัดหมาย</h3>
+            <button type="button" class="btn btn-sm btn-outline" id="bw-cfm-close" aria-label="ปิด">&times;</button>
+          </div>
+          <div class="modal-body">
+            ${warnHtml}
+            <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0.55rem 0.9rem; padding:0.75rem 0.9rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:0.85rem; font-size:0.9rem;">
+              <div>
+                <div class="text-sm text-muted">ผู้ป่วย</div>
+                <div><strong class="font-mono">HN ${escapeHtml(patient.hn)}</strong> — <strong>${escapeHtml(patient.fullName || '')}</strong></div>
+              </div>
+              <div>
+                <div class="text-sm text-muted">วันที่นัด</div>
+                <div><strong style="color:#0369a1;">${escapeHtml(formatThaiDate(dateYmd, true))}</strong></div>
+              </div>
+              <div>
+                <div class="text-sm text-muted">จำนวนรายการ</div>
+                <div><strong>${itemRows.length} รายการ</strong></div>
+              </div>
+              <div>
+                <div class="text-sm text-muted">หลังบันทึก</div>
+                <div>${printAfter ? '<span class="badge badge-success">พิมพ์ใบนัด A5</span>' : '<span class="badge badge-neutral">บันทึกอย่างเดียว (ไม่พิมพ์)</span>'}</div>
+              </div>
+            </div>
+            <div style="border:1px solid #e2e8f0; border-radius:10px; overflow:hidden;">
+              <table class="basket-table" style="margin:0; font-size:0.85rem;">
+                <thead>
+                  <tr>
+                    <th style="width:78px;">ประเภท</th>
+                    <th>รายการ</th>
+                    <th style="width:86px; text-align:center;">เวลา</th>
+                    <th>รายละเอียด</th>
+                  </tr>
+                </thead>
+                <tbody>${itemRows.join('')}</tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="bw-cfm-cancel">ยกเลิก (Esc)</button>
+            <button type="button" class="btn btn-success" id="bw-cfm-ok">ยืนยันบันทึก (Enter)</button>
+          </div>
+        </div>
+      `;
+
+      let settled = false;
+      const cleanup = (result) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKeyDown, true);
+        backdrop.remove();
+        resolve(result);
+      };
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          cleanup(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cleanup(false);
+        }
+      };
+
+      backdrop.querySelector('#bw-cfm-ok').onclick = () => cleanup(true);
+      backdrop.querySelector('#bw-cfm-cancel').onclick = () => cleanup(false);
+      backdrop.querySelector('#bw-cfm-close').onclick = () => cleanup(false);
+      backdrop.onclick = (e) => { if (e.target === backdrop) cleanup(false); };
+
+      document.addEventListener('keydown', onKeyDown, true);
+      document.body.appendChild(backdrop);
+      setTimeout(() => backdrop.querySelector('#bw-cfm-ok')?.focus(), 20);
+    });
+  }
+
   // Save & Print Handler (saves unified basket: own clinic Slot + other clinics legacy + LAB + XRAY + PRCD)
   async function saveAppointment(printAfter = true) {
+    if (state.isLoadingSlots) {
+      showToast('กำลังโหลดข้อมูล Slot ของวันที่เลือก กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง', 'warning');
+      return;
+    }
     if (!state.patient) {
       showToast('กรุณาค้นหาและเลือกผู้ป่วย (HN) ก่อนบันทึก', 'warning');
       if (!lockHn) elHn.focus();
+      return;
+    }
+    // Guard against unadded LAB/X-RAY/other-clinic entry sitting in the input fields
+    if (state.entrySubItem) {
+      const pendingName = state.entrySubItem.name || state.entrySubItem.code || '';
+      if (confirm(`มีรายการ "${pendingName}" ค้างอยู่ในช่อง ยังไม่ได้กด "+ เพิ่ม" ลงตาราง\n\nกด OK เพื่อเพิ่มลงตารางและดำเนินการบันทึกต่อ (หรือ Cancel เพื่อกลับไปแก้ไข)`)) {
+        addEntryToBasket();
+      } else {
+        elOtherSub.focus();
+        return;
+      }
+    } else if (state.entryClinic && (state.entryClinic.kind === 'LAB' || state.entryClinic.kind === 'XRAY') && elOtherSub.value.trim()) {
+      showToast(`มีข้อความ "${elOtherSub.value.trim()}" ค้างอยู่ในช่องรายการ ${state.entryClinic.kind} กรุณากด Enter เพื่อเลือกและเพิ่มลงตารางก่อน หรือล้างช่องออก`, 'warning');
+      elOtherSub.focus();
       return;
     }
     if (!elCln.value || !elDate.value) {
@@ -3315,21 +4016,38 @@ export async function mountBookingWidget(container, options = {}) {
       return;
     }
 
-    // 2) Warn and ask confirmation when overlapping with another clinic on the same date
-    if (otherClinicAppts.length > 0) {
+    // 2) Collect warnings (overlapping other-clinic appointments, exact time conflict, or full-slot over-quota)
+    const confirmWarnings = [];
+    const timeOverlaps = findTimeOverlapsWithSelectedSlot(otherClinicAppts);
+    if (timeOverlaps.length > 0) {
+      const ovList = timeOverlaps
+        .map(a => `${a.clinicName || a.cln} (เวลา ${a.futimeText || '-'})`)
+        .join(', ');
+      confirmWarnings.push(`เวลาชน/ทับซ้อนกับ Slot ${state.selectedSlot?.slot_label || ''}: ผู้ป่วยมีนัดคลินิกอื่น ${ovList}`);
+    } else if (otherClinicAppts.length > 0) {
       const otherList = otherClinicAppts
-        .map(a => `• ${a.clinicName || a.cln}${a.futimeText && a.futimeText !== '-' ? ` (เวลา ${a.futimeText})` : ''}`)
-        .join('\n');
-      if (!confirm(`แจ้งเตือน: ผู้ป่วยมีนัดคลินิกอื่นในวันที่ ${formatThaiDate(elDate.value)} อยู่แล้ว:\n${otherList}\n\nต้องการยืนยันบันทึกนัดในวันเดียวกันหรือไม่?`)) {
-        return;
-      }
+        .map(a => `${a.clinicName || a.cln}${a.futimeText && a.futimeText !== '-' ? ` (เวลา ${a.futimeText})` : ''}`)
+        .join(', ');
+      confirmWarnings.push(`ผู้ป่วยมีนัดคลินิกอื่นในวันเดียวกันอยู่แล้ว: ${otherList}`);
+    }
+    if (state.includeMainSlot && state.selectedSlot?.status === 'full') {
+      confirmWarnings.push(`Slot ${state.selectedSlot.slot_label} เต็มโควต้าแล้ว (${state.selectedSlot.booked}/${state.selectedSlot.max_quota}) — เป็นการนัดเกินโควต้า`);
     }
 
-    if (state.includeMainSlot && state.selectedSlot?.status === 'full') {
-      if (!confirm(`Slot ${state.selectedSlot.slot_label} เต็มโควต้าแล้ว (${state.selectedSlot.booked}/${state.selectedSlot.max_quota}) ยืนยันนัดเกินโควต้าหรือไม่?`)) {
-        return;
-      }
-    }
+    const ownClinicObj = state.clinics.find(c => c.cln === elCln.value);
+    const ownClinicName = ownClinicObj ? `${ownClinicObj.cln} - ${ownClinicObj.clinic_name}` : elCln.value;
+    const confirmed = await openConfirmSaveModal({
+      patient: state.patient,
+      dateYmd: elDate.value,
+      clinicName: ownClinicName,
+      slotLabel: state.selectedSlot?.slot_label || '-',
+      includeMainSlot: state.includeMainSlot,
+      mainDesc: elDesc.value.trim(),
+      basketItems: state.basketItems,
+      printAfter,
+      warnings: confirmWarnings,
+    });
+    if (!confirmed) return;
 
     const otherClinics = state.basketItems
       .filter(i => i.kind === 'OTHER_CLINIC')
@@ -3384,8 +4102,16 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
-  root.querySelector('#bw-btn-save-print').onclick = () => saveAppointment(true);
+  root.querySelector('#bw-btn-save-print').onclick = () => {
+    const shouldPrint = Boolean(root.querySelector('#bw-chk-print-after')?.checked);
+    saveAppointment(shouldPrint);
+  };
   root.querySelector('#bw-btn-reset').onclick = () => {
+    if (state.basketItems.length > 0) {
+      if (!confirm(`ยืนยันล้างรายการที่เพิ่มไว้ในตารางทั้งหมด (${state.basketItems.length} รายการ) ใช่หรือไม่?`)) {
+        return;
+      }
+    }
     state.basketItems = [];
     state.entryClinic = null;
     state.entrySubItem = null;
@@ -3401,6 +4127,7 @@ export async function mountBookingWidget(container, options = {}) {
     elEntryLabBar.classList.add('hidden');
     rebuildAutoDesc();
     renderBasketTable();
+    if (elDate.value) renderDateConflictBanner(elDate.value);
   };
 
   // Boot sequence
@@ -3430,8 +4157,13 @@ export async function mountBookingWidget(container, options = {}) {
 
   if (initialHn || initialVn) {
     await lookupPatient(initialHn, initialVn, initialCln);
+    if (elCln.value || state.selectedCln) {
+      focusActiveSlotCard();
+    }
   } else {
     await Promise.all([load12MonthCalendar(), loadAvailability()]);
-    elHn.focus();
+    if (!(elCln.value || state.selectedCln) || !focusActiveSlotCard()) {
+      elHn?.focus();
+    }
   }
 }
