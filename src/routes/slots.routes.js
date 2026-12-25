@@ -886,7 +886,7 @@ export default async function slotsRoutes(fastify) {
       return reply.code(400).send({ error: 'กรุณาระบุวันที่' });
     }
 
-    const [groupedRows, totalRows, slotClinicRows, hisClnRows] = await Promise.all([
+    const [groupedRows, totalRows, slotClinicRows, hisClnRows, leaveRows] = await Promise.all([
       query(
         `SELECT
            CASE
@@ -910,6 +910,13 @@ export default async function slotsRoutes(fastify) {
       query('SELECT COUNT(DISTINCT hn) AS total_patients, COUNT(*) AS total_rows FROM oapp WHERE fudate = ?', [date]),
       query('SELECT TRIM(cln) AS cln, TRIM(oapp_cln_code) AS oapp_cln_code, TRIM(clinic_name) AS clinic_name, is_active FROM slot_clinic'),
       query('SELECT TRIM(cln) AS cln, TRIM(dspname) AS dspname, TRIM(namecln) AS namecln FROM cln'),
+      query(
+        `SELECT id, DATE_FORMAT(hdate, '%Y-%m-%d') AS hdate, TRIM(remark) AS remark, TRIM(COALESCE(pcode, '')) AS pcode
+         FROM psn_dct_la
+         WHERE hdate = ? AND TRIM(COALESCE(remark, '')) != ''
+         ORDER BY id ASC`,
+        [date]
+      ).catch(() => []),
     ]);
 
     const slotClinicMap = new Map();
@@ -978,6 +985,12 @@ export default async function slotsRoutes(fastify) {
       totalRows: Number(totalRows[0]?.total_rows || 0),
       totalClinicPatients,
       clinics,
+      doctorLeaves: (leaveRows || []).map(l => ({
+        id: l.id,
+        hdate: l.hdate,
+        remark: l.remark,
+        pcode: l.pcode || '',
+      })),
     };
   });
 }

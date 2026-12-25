@@ -460,6 +460,7 @@ export async function mountBookingWidget(container, options = {}) {
                     <input id="bw-day-clinics-filter" class="form-control" style="width:150px; padding:0.2rem 0.45rem; font-size:0.78rem;" placeholder="กรองชื่อคลินิก..." data-enter-ignore="1">
                   </div>
                 </div>
+                <div id="bw-day-clinics-leaves" class="hidden" style="background:#fdf2f8; border-bottom:1.5px solid #f9a8d4; color:#b91c1c; padding:0.45rem 0.7rem; font-size:0.84rem; font-weight:700; flex-shrink:0;"></div>
                 <div id="bw-day-clinics-body" class="cockpit-table-scroll"></div>
               </div>
 
@@ -806,7 +807,7 @@ export async function mountBookingWidget(container, options = {}) {
 
     monthsEl.innerHTML = htmlParts.join('');
     monthsEl.querySelectorAll('[data-cal-date]').forEach(btn => {
-      btn.onclick = () => selectAppointmentDate(btn.dataset.calDate, false, { promptIfExisting: true });
+      btn.onclick = () => selectAppointmentDate(btn.dataset.calDate, false, { promptIfExisting: true, openClinicsTab: true });
     });
   }
 
@@ -827,7 +828,7 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
-  async function selectAppointmentDate(ymd, scrollCal = true, { promptIfExisting = false } = {}) {
+  async function selectAppointmentDate(ymd, scrollCal = true, { promptIfExisting = false, openClinicsTab = false } = {}) {
     if (!ymd) return;
     // Block selecting weekends or holidays (e.g. if typed manually in date input)
     const dtCheck = new Date(`${ymd}T00:00:00`);
@@ -859,6 +860,9 @@ export async function mountBookingWidget(container, options = {}) {
       } else {
         highlightSelectedDayInCalendar(scrollCal);
       }
+    }
+    if (openClinicsTab) {
+      switchCenterTab('clinics');
     }
     await loadAvailability();
     if (promptIfExisting && state.patient && getPatientAppointmentsOnDate(ymd).length > 0) {
@@ -4293,20 +4297,22 @@ export async function mountBookingWidget(container, options = {}) {
 
   // Cockpit Center Tab Switcher (Day Patients vs Patient All Appointments)
   function renderDayClinicSummary() {
-    const summary = state.dayClinicSummary || { date: elDate.value, totalPatients: 0, totalRows: 0, totalClinicPatients: 0, clinics: [] };
+    const summary = state.dayClinicSummary || { date: elDate.value, totalPatients: 0, totalRows: 0, totalClinicPatients: 0, clinics: [], doctorLeaves: [] };
     const titleEl = root.querySelector('#bw-day-clinics-title');
     const dateLbl = root.querySelector('#bw-day-clinics-date-label');
     const badgesEl = root.querySelector('#bw-day-clinics-badges');
+    const leavesEl = root.querySelector('#bw-day-clinics-leaves');
     const bodyEl = root.querySelector('#bw-day-clinics-body');
     const filterEl = root.querySelector('#bw-day-clinics-filter');
 
     const rows = Array.isArray(summary.clinics) ? summary.clinics : [];
+    const doctorLeaves = Array.isArray(summary.doctorLeaves) ? summary.doctorLeaves : [];
     const totalPatients = Number(summary.totalPatients || 0);
     const totalClinicPts = Number(summary.totalClinicPatients || 0);
     const dateStr = summary.date || elDate.value || '';
 
     if (titleEl) {
-      titleEl.textContent = `สรุปนัดรายคลินิก (${rows.length} คลินิก • ${totalPatients} คน)`;
+      titleEl.textContent = `สรุปนัดรายคลินิก (${rows.length} คลินิก • ${totalPatients} คน${doctorLeaves.length ? ` • แพทย์ลา ${doctorLeaves.length}` : ''})`;
     }
     if (dateLbl) {
       dateLbl.textContent = dateStr ? `วันที่ ${formatThaiDate(dateStr, true)}` : 'วันที่ -';
@@ -4315,7 +4321,26 @@ export async function mountBookingWidget(container, options = {}) {
       badgesEl.innerHTML = `
         <span class="badge badge-primary" title="จำนวนผู้ป่วยทั้งหมดที่มีนัดในวันนี้ (ไม่ซ้ำ HN)">ผู้ป่วยรวม ${totalPatients.toLocaleString()} คน</span>
         <span class="badge badge-success" title="ผลรวมนัดคลินิกตรวจทั้งหมดในวันนี้">นัดคลินิก ${totalClinicPts.toLocaleString()} ราย</span>
+        ${doctorLeaves.length ? `<span class="badge badge-danger" title="แจ้งเตือนแพทย์ลา / งดนัดในวันนี้">แพทย์ลา/งดนัด ${doctorLeaves.length}</span>` : ''}
       `;
+    }
+    if (leavesEl) {
+      if (doctorLeaves.length > 0) {
+        leavesEl.classList.remove('hidden');
+        leavesEl.innerHTML = `
+          <div style="display:flex; align-items:flex-start; gap:0.45rem; flex-wrap:wrap;">
+            <span style="display:inline-flex; align-items:center; gap:0.25rem; background:#fce7f3; border:1px solid #f472b6; color:#be123c; padding:0.1rem 0.45rem; border-radius:999px; font-size:0.75rem; flex-shrink:0;">
+              ⚠ แจ้งเตือนงดนัด (${doctorLeaves.length})
+            </span>
+            <div style="display:flex; flex-direction:column; gap:0.15rem; flex:1; min-width:200px; color:#b91c1c;">
+              ${doctorLeaves.map(l => `<div>• ${escapeHtml(l.remark)}</div>`).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        leavesEl.classList.add('hidden');
+        leavesEl.innerHTML = '';
+      }
     }
     if (!bodyEl) return;
 
