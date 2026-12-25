@@ -4,7 +4,12 @@ import { showToast } from '../api.js';
  * Opens the Hospital A5 PDF Appointment Slip streamed directly from /api/oapp/pdf/:id
  * Supports direct iframe print (stream print) and opening in a new tab.
  */
-export async function openA5PrintModal(oappId, autoPrint = false) {
+export async function openA5PrintModal(oappId, autoPrint = false, options = {}) {
+  const {
+    closeWindowAfterPrint = false,
+    closeWindowOnClose = false,
+  } = options || {};
+
   if (!oappId) {
     showToast('ไม่พบรหัสรายการนัดสำหรับพิมพ์', 'warning');
     return;
@@ -36,16 +41,86 @@ export async function openA5PrintModal(oappId, autoPrint = false) {
   document.body.appendChild(backdrop);
 
   const iframe = backdrop.querySelector('#pdf-stream-frame');
-  const close = () => backdrop.remove();
+  let didCloseWindow = false;
+  let printTriggered = false;
+  let focusFallbackTimer = null;
+
+  const closeHostWindow = () => {
+    if (didCloseWindow) return;
+    didCloseWindow = true;
+    try {
+      window.close();
+    } catch { /* ignore */ }
+  };
+
+  const onAfterPrint = () => {
+    if (!closeWindowAfterPrint) return;
+    setTimeout(() => {
+      cleanupListeners();
+      backdrop.remove();
+      closeHostWindow();
+    }, 300);
+  };
+
+  const onWindowFocusAfterPrint = () => {
+    if (!closeWindowAfterPrint || !printTriggered) return;
+    onAfterPrint();
+  };
+
+  const onEscKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  const cleanupListeners = () => {
+    if (focusFallbackTimer) {
+      clearTimeout(focusFallbackTimer);
+      focusFallbackTimer = null;
+    }
+    window.removeEventListener('afterprint', onAfterPrint);
+    window.removeEventListener('focus', onWindowFocusAfterPrint);
+    document.removeEventListener('keydown', onEscKey);
+    try {
+      iframe.contentWindow?.removeEventListener('afterprint', onAfterPrint);
+    } catch { /* ignore */ }
+  };
+
+  const close = () => {
+    cleanupListeners();
+    backdrop.remove();
+    if (closeWindowOnClose || (closeWindowAfterPrint && printTriggered)) {
+      closeHostWindow();
+    }
+  };
+
   backdrop.querySelector('#btn-pdf-close').onclick = close;
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  document.addEventListener('keydown', onEscKey);
 
   const triggerPrint = () => {
+    printTriggered = true;
+    if (closeWindowAfterPrint) {
+      window.addEventListener('afterprint', onAfterPrint, { once: true });
+      try {
+        iframe.contentWindow?.addEventListener('afterprint', onAfterPrint, { once: true });
+      } catch { /* ignore */ }
+      if (focusFallbackTimer) clearTimeout(focusFallbackTimer);
+      focusFallbackTimer = setTimeout(() => {
+        window.addEventListener('focus', onWindowFocusAfterPrint, { once: true });
+      }, 800);
+    }
+
     try {
       iframe.contentWindow.focus();
       iframe.contentWindow.print();
     } catch {
       window.open(pdfUrl, '_blank');
+      if (closeWindowAfterPrint) {
+        setTimeout(() => {
+          cleanupListeners();
+          backdrop.remove();
+          closeHostWindow();
+        }, 500);
+      }
     }
   };
 

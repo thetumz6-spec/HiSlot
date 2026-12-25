@@ -4415,11 +4415,11 @@ export async function mountBookingWidget(container, options = {}) {
               <div class="guide-info-box">
                 <div class="guide-sec-title" style="margin-bottom:0.45rem;">5. ระบบป้องกันข้อผิดพลาด &amp; สิทธิ์การใช้งาน</div>
                 <ul class="text-sm" style="margin:0; padding-left:1.15rem; line-height:1.72; color:#334155;">
-                  <li><strong>ห้ามนัดซ้ำคลินิกเดิม:</strong> บล็อกทั้งหน้าจอและเซิร์ฟเวอร์หากมีนัดของคลินิกนี้ในวันเดียวกันอยู่แล้ว</li>
-                  <li><strong>ตรวจเวลาชนข้ามคลินิก:</strong> แจ้งเตือนสีแดงทันทีหากเวลาของนัดคลินิกอื่นทับซ้อนกับ Slot ที่เลือก</li>
+                  <li><strong>จัดการนัดคลินิกหลักอัตโนมัติ:</strong> หากยังไม่มีนัดวันนั้นจะบังคับรวม Slot อัตโนมัติ แต่ถ้ามีนัดคลินิกนี้แล้วจะสลับเป็นโหมดสั่งเพิ่มเฉพาะ LAB / X-RAY ทันที</li>
+                  <li><strong>ตรวจเวลาชนข้ามคลินิก (ทั้งลงนัด &amp; ย้ายนัด):</strong> แจ้งเตือนสีแดงทันทีหากเวลาของนัดคลินิกอื่นทับซ้อนกับ Slot ที่เลือก</li>
                   <li><strong>กันเผลอนัดใหม่แทนย้ายนัด:</strong> หากผู้ป่วยมีนัดเดิมของคลินิกนี้ในวันอื่น จะมีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong></li>
-                  <li><strong>ดักจับรายการค้างก่อนบันทึก:</strong> เตือนทันทีหากพิมพ์ LAB/X-RAY ค้างไว้แล้วยังไม่ได้กด <code>+ เพิ่ม</code></li>
-                  <li><strong>ลบ/ย้ายรายการร่วม:</strong> จัดการได้ทั้ง LAB, X-RAY, หัตถการ และคลินิกอื่นที่สร้างจาก HiSlot-Web (บันทึก Audit Log ทุกครั้ง)</li>
+                  <li><strong>กันซ้ำครบวงจร &amp; ล็อกการเขียนชนกัน:</strong> บล็อกวันหยุด/วันย้อนหลัง/LAB-XRAY-หัตถการซ้ำ (รวมถึงตอนย้ายรายการร่วม) และใช้ DB Lock กันกดบันทึกพร้อมกัน</li>
+                  <li><strong>ดักจับรายการค้าง &amp; Audit Log:</strong> เตือนหากพิมพ์ LAB/X-RAY ค้างไว้แล้วยังไม่ได้กด <code>+ เพิ่ม</code> และบันทึกประวัติทุกการสร้าง/ย้าย/ลบ</li>
                 </ul>
               </div>
             </div>
@@ -4488,7 +4488,7 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="guide-flow-node">
                   <div class="guide-flow-step" style="background:#d97706;">3</div>
                   <div class="guide-flow-title">จัดการรายการร่วม</div>
-                  <div class="guide-flow-desc">ติ๊ก <strong>ย้ายไปด้วย</strong> หรือเอาออกเพื่อ <strong>ลบ</strong> (LAB/X-RAY/คลินิกอื่น) + เพิ่ม LAB ใหม่</div>
+                  <div class="guide-flow-desc">ติ๊กเลือกรายการร่วม (LAB/X-RAY) ที่ต้องการย้ายตามไป หรือเอาติ๊กออกเพื่อลบ + เพิ่ม LAB ใหม่ได้ทันที (เช็กซ้ำวันปลายทางอัตโนมัติ)</div>
                 </div>
                 <div class="guide-flow-arrow">→</div>
                 <div class="guide-flow-node is-done">
@@ -4509,9 +4509,9 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="guide-rule-card" style="border-top:3px solid #dc2626;">
                   <strong style="color:#b91c1c;">บล็อกห้ามบันทึกทันที</strong>
                   <ul class="text-sm" style="margin:0.35rem 0 0; padding-left:1.1rem; line-height:1.65;">
-                    <li>วันหยุดราชการ / เสาร์-อาทิตย์</li>
+                    <li>วันหยุดราชการ / เสาร์-อาทิตย์ / วันที่ผ่านมาแล้ว (ย้อนหลัง)</li>
                     <li>นัดซ้ำคลินิกเดิมในวันเดียวกัน (ทั้ง Slot และนัดปกติ)</li>
-                    <li>สั่งรายการ LAB / X-RAY เดิมซ้ำในวันเดียวกัน</li>
+                    <li>สั่งรายการ LAB / X-RAY / หัตถการ ซ้ำในวันเดียวกัน (รวมถึงตอนย้ายนัด)</li>
                   </ul>
                 </div>
                 <div class="guide-rule-card" style="border-top:3px solid #d97706;">
@@ -4872,7 +4872,12 @@ export async function mountBookingWidget(container, options = {}) {
       renderBasketTable();
       await lookupPatient(state.patient.hn, elVn.value, lockCln ? initialCln : elCln.value);
       if (printAfter && res.mainId) {
-        openA5PrintModal(res.mainId, false);
+        openA5PrintModal(res.mainId, false, {
+          closeWindowAfterPrint: legacyMode,
+          closeWindowOnClose: legacyMode,
+        });
+      } else if (legacyMode) {
+        setTimeout(() => window.close(), 600);
       }
     } catch (err) {
       showToast(err.message, 'error');

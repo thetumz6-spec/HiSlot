@@ -896,7 +896,7 @@
                 <div style="font-size:11.5px; color:var(--slate-700); line-height:1.45; margin-top:4px;">
                   • เลือกดูทีละ 3 เดือน (ย้อน/ถัดไป)<br>
                   • ล็อกวันหยุดราชการ &amp; เสาร์-อาทิตย์<br>
-                  • สลับโหมด <strong>ทั้งหมด / เฉพาะ Slot</strong><br>
+                  • แถบ<strong>นับจำนวนวันถึงวันนัด</strong> ใต้คำอธิบายสี<br>
                   • แสดงกรอบสีวันที่มีนัดเดิมของ HN
                 </div>
               </div>
@@ -962,8 +962,8 @@
                   <div style="color:var(--slate-500);">เลือกประเภทตรวจ → รายการย่อย → เวลาเจาะ/งดอาหาร → + เพิ่ม</div>
                 </div>
                 <div style="background:#fff; border:1px solid #bbf7d0; border-radius:8px; padding:8px; font-size:11.5px; flex:1;">
-                  <div style="font-weight:800; color:var(--navy); margin-bottom:4px;">☑ รวมนัดคลินิก &lt;ชื่อคลินิกที่เลือก&gt; (Slot)</div>
-                  <div style="font-size:11px; color:var(--slate-500); margin-bottom:6px;">หมายเหตุคลินิก (สูงสุด 90 ตัวอักษร — สร้างให้อัตโนมัติ)</div>
+                  <div style="font-weight:800; color:var(--navy); margin-bottom:4px;">จัดการนัดคลินิกหลัก (Slot) อัตโนมัติ</div>
+                  <div style="font-size:11px; color:var(--slate-500); margin-bottom:6px;">หมายเหตุคลินิก (สูงสุด 90 ตัวอักษร — สร้างและซ่อนให้อัตโนมัติ)</div>
                   <div style="background:#f8fafc; border:1px dashed var(--slate-300); border-radius:6px; padding:6px; font-size:11px; color:var(--slate-700);">
                     ตารางรายการนัดรวม (Staging Basket)<br>
                     ↑ / ↓ เลือกแถว • <strong>Del</strong> ลบรายการ
@@ -1111,10 +1111,10 @@
               </div>
 
               <div class="card-soft" style="border-left:4px solid var(--green); margin-top:auto;">
-                <div style="font-size:13.5px; font-weight:800; color:#15803d; margin-bottom:4px;">ตัวเลือก "รวมนัดคลินิก &lt;ชื่อคลินิกที่เลือก&gt; (Slot)"</div>
+                <div style="font-size:13.5px; font-weight:800; color:#15803d; margin-bottom:4px;">จัดการนัดคลินิกหลัก (Slot) แบบอัตโนมัติ</div>
                 <p style="font-size:12.5px; color:var(--slate-700); line-height:1.5;">
-                  • <strong>ติ๊กเลือก (ค่าเริ่มต้น):</strong> บันทึกนัดหลักของคลินิกที่เลือกพร้อม LAB/X-RAY และสร้างหมายเหตุอัตโนมัติ (สูงสุด 90 ตัวอักษร)<br>
-                  • <strong>เอาติ๊กออก:</strong> กรณีต้องการสั่งเฉพาะ LAB / X-RAY เพิ่มเติมโดยไม่ลงนัดคลินิกหลักซ้ำ
+                  • <strong>ยังไม่มีนัดคลินิกหลักวันนั้น:</strong> ระบบเพิ่มแถว Slot หลักพร้อมหมายเหตุอัตโนมัติ (บังคับมีคลินิกหลัก)<br>
+                  • <strong>มีนัดคลินิกหลักวันนั้นอยู่แล้ว:</strong> ระบบตัดแถวคลินิกหลักออกให้อัตโนมัติ สามารถสั่งเจาะ LAB / X-RAY เพิ่มได้เลย
                 </p>
               </div>
             </div>
@@ -1148,12 +1148,11 @@
                 </div>
 
                 <div style="background:#fff; border:1px solid var(--slate-200); border-radius:8px; padding:8px 10px;">
-                  <div class="flex justify-between items-center" style="margin-bottom:5px;">
-                    <span style="font-size:12.5px; font-weight:800; color:var(--navy);">☑ รวมนัดคลินิก คลินิกเบาหวาน-ความดัน (Slot)</span>
-                    <span class="pill pill-slate" style="font-size:10.5px;">58 / 90 ตัวอักษร</span>
-                  </div>
-                  <div style="background:#f8fafc; border:1px solid var(--slate-200); border-radius:6px; padding:5px 8px; font-size:12px; color:var(--slate-700);">
-                    นัดตรวจ 09.00 (กรุณามาตรงเวลานัดหมาย) LAB 07.00(งดอาหาร ดื่มน้ำเปล่าได้)
+                  <div class="flex justify-between items-center gap-2">
+                    <div style="background:#f8fafc; border:1px solid var(--slate-200); border-radius:6px; padding:5px 8px; font-size:12px; color:var(--slate-700); flex:1;">
+                      นัดตรวจ 09.00 (กรุณามาตรงเวลานัดหมาย) LAB 07.00(งดอาหาร ดื่มน้ำเปล่าได้)
+                    </div>
+                    <span class="pill pill-slate" style="font-size:10.5px;">58 / 90</span>
                   </div>
                 </div>
 
@@ -1214,7 +1213,7 @@
           <div>
             <div class="slide-kicker">04 • หลักการกระจายเวลา</div>
             <h2 class="slide-title">ตารางเวลานัดตรวจ + เจาะเลือด (LAB) + เอกซเรย์ (X-RAY) แบบขั้นบันได</h2>
-            <p class="slide-subtitle">ลดความแออัดห้องเจาะเลือดช่วง 06:30–07:00 น. และจัดเวลา X-RAY ให้ไม่ชนช่วงพักเที่ยง 12:00–13:00 น.</p>
+            <p class="slide-subtitle">กระจายเวลาเจาะเลือด LAB ครบทุกช่วงตรวจ (09:00–13:00 น.) คู่กับเวลา X-RAY ก่อนตรวจ 1 ชม. เพื่อลดความแออัด</p>
           </div>
           <div class="brand-chip">
             <img src="images/logo-mini.png" alt="Logo">
@@ -1273,7 +1272,7 @@
               <div class="flow-node" style="border-top:3.5px solid var(--indigo);">
                 <div style="font-size:12px; font-weight:800; color:var(--indigo);">ก่อนตรวจ 1 ชม.</div>
                 <div style="font-size:14px; font-weight:800; color:var(--navy);">ห้องเอกซเรย์ (X-RAY)</div>
-                <div style="font-size:12px; color:var(--slate-500);">คำนวณเวลาอัตโนมัติและหลบช่วงพักเที่ยง 12:00–13:00 น. ให้อัตโนมัติ</div>
+                <div style="font-size:12px; color:var(--slate-500);">คำนวณเวลานัด X-RAY ก่อนเวลาตรวจ 1 ชม. ให้อัตโนมัติทุกช่วงเวลา</div>
               </div>
               <div class="flow-arrow">→</div>
               <div class="flow-node" style="border-top:3.5px solid var(--green);">
@@ -1391,7 +1390,7 @@
               <div class="flow-node" style="background:#fffbeb; border-color:#fcd34d;">
                 <div class="flow-num" style="background:var(--amber);">3</div>
                 <div style="font-size:13.5px; font-weight:800; color:var(--navy);">จัดการรายการร่วม</div>
-                <div style="font-size:12px; color:var(--slate-700);">ติ๊ก <strong>ย้ายไปด้วย</strong> หรือเอาออกเพื่อ <strong>ลบ</strong> (LAB/X-RAY) + เพิ่ม LAB ใหม่ได้ทันที</div>
+                <div style="font-size:12px; color:var(--slate-700);">ติ๊กเลือกรายการร่วม (LAB/X-RAY) ที่ต้องการย้ายตามไป หรือเอาติ๊กออกเพื่อลบ + เพิ่ม LAB ใหม่ (เตือนเวลาชน &amp; เช็กซ้ำวันปลายทางอัตโนมัติ)</div>
               </div>
               <div class="flow-arrow" style="color:var(--green);">→</div>
               <div class="flow-node" style="background:#f0fdf4; border-color:#86efac;">
@@ -1450,9 +1449,9 @@
             <div class="card" style="border-top:4px solid var(--red); background:#fffafa;">
               <div class="card-title" style="color:#b91c1c;">1. บล็อกห้ามบันทึกทันที</div>
               <ul class="check-list" style="font-size:13px;">
-                <li><span class="check-dot" style="background:var(--red);">✕</span><span>วันหยุดราชการ (<code>hi.holiday</code>) และวันเสาร์-อาทิตย์</span></li>
-                <li><span class="check-dot" style="background:var(--red);">✕</span><span>นัดซ้ำคลินิกเดิมในวันเดียวกัน (ทั้งนัด Slot และนัดปกติ)</span></li>
-                <li><span class="check-dot" style="background:var(--red);">✕</span><span>สั่งรายการ LAB / X-RAY ตัวเดิมซ้ำในวันเดียวกัน</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>วันหยุดราชการ (<code>hi.holiday</code>), เสาร์-อาทิตย์ และวันที่ผ่านมาแล้ว (ย้อนหลัง)</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>นัดซ้ำคลินิกเดิมในวันเดียวกัน (ทั้ง Slot และนัดปกติ)</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>สั่ง LAB / X-RAY / หัตถการ ซ้ำในวันเดียวกัน (รวมถึงตอนย้ายนัด)</span></li>
               </ul>
             </div>
 
@@ -1468,8 +1467,8 @@
             <div class="card" style="border-top:4px solid var(--green); background:#f0fdf4;">
               <div class="card-title" style="color:#15803d;">3. ตรวจสอบฝั่งเซิร์ฟเวอร์ซ้ำ</div>
               <ul class="check-list" style="font-size:13px;">
-                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ตรวจสอบนโยบายการนัดคลินิกอื่น (<code>allowOtherClinicBooking</code>)</span></li>
-                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ป้องกัน Race Condition และเช็กซ้ำก่อนเขียนลง <code>hi.oapp</code></span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ล็อกการบันทึกด้วย MariaDB <code>GET_LOCK</code> ภายใน Transaction กันกดบันทึกพร้อมกัน</span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ตรวจสอบนโยบายการนัดคลินิกอื่น และกันการตั้งเวลา Slot ซ้อนทับกัน</span></li>
                 <li><span class="check-dot" style="background:var(--green);">✓</span><span>ตัดข้อความหมายเหตุให้อยู่ในขีดจำกัด 90 ตัวอักษรของ HIS</span></li>
               </ul>
             </div>
@@ -1672,15 +1671,15 @@
                   <tr>
                     <td>4</td>
                     <td><strong>13:00–14:00</strong></td>
-                    <td><span class="pill pill-sky">15</span></td>
-                    <td><span style="color:var(--slate-500);">ปิด</span></td>
+                    <td><span class="pill pill-sky">20</span></td>
+                    <td><span class="pill pill-amber">11:00</span></td>
                     <td>จ–ศ</td>
                   </tr>
                 </tbody>
               </table>
 
               <ul class="check-list" style="font-size:12.5px; margin-top:auto;">
-                <li><span class="check-dot" style="background:var(--green);">✓</span><span>กำหนด <strong>ข้อความหมายเหตุอัตโนมัติ (Note Template)</strong> ประจำแต่ละ Slot ได้</span></li>
+                <li><span class="check-dot" style="background:var(--green);">✓</span><span>ปรับ <strong>เวลาเริ่ม (24 ชม.)</strong> แล้วระบบซิงก์เวลาลง <strong>หมายเหตุตั้งต้น</strong> ให้อัตโนมัติ พร้อมกันเวลา Slot ซ้อนทับกัน</span></li>
                 <li><span class="check-dot" style="background:var(--green);">✓</span><span>เปิด/ปิดการอนุญาตเจาะเลือด LAB และเลือกเวลาเจาะที่เหมาะสมของแต่ละ Slot ได้</span></li>
               </ul>
             </div>
@@ -1817,7 +1816,7 @@
             <div class="card" style="background:linear-gradient(135deg, #0f2544 0%, #1d4ed8 100%); color:#fff; border:none;">
               <div style="font-size:17px; font-weight:800; margin-bottom:8px;">3 เคล็ดลับใช้งานให้คล่องตั้งแต่วันแรก</div>
               <ul class="check-list" style="color:#e2e8f0; font-size:13.5px;">
-                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">1</span><span>กดปุ่ม <strong style="color:#fff;">?</strong> บนหน้าจอลงนัดได้ทุกเมื่อเพื่อดูคู่มือย่อและตารางเวลานัดขั้นบันได</span></li>
+                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">1</span><span>กดปุ่ม <strong style="color:#fff;">พาทัวร์การใช้งาน</strong> บนแถบด้านบน หรือปุ่ม <strong style="color:#fff;">?</strong> เพื่อเปิดคู่มือ/ดาวน์โหลด PDF ได้ทุกเมื่อ</span></li>
                 <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">2</span><span>ปรับขนาดตัวอักษร <strong style="color:#fff;">125%–150%</strong> บนแถบด้านบนหากหน้าจอมีขนาดใหญ่</span></li>
                 <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">3</span><span>หากต้องการเลื่อนนัดผู้ป่วย ให้ใช้ปุ่ม <strong style="color:#fde047;">ย้ายนัด</strong> แทนการลบแล้วสร้างใหม่</span></li>
               </ul>
