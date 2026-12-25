@@ -4505,18 +4505,18 @@ export async function mountBookingWidget(container, options = {}) {
               <div class="guide-zones-grid">
                 <div class="guide-zone-card" style="border-top:3.5px solid #0f2544; background:#f0f4fa;">
                   <div class="guide-zone-badge" style="background:#0f2544; color:#fff;">โซนซ้าย (Navy)</div>
-                  <strong>ปฏิทินนัด 3 เดือน</strong>
-                  <div class="text-sm text-muted">เลือกวันทำการ • ล็อกวันหยุดอัตโนมัติ • แสดงกรอบสีวันที่มีนัดเดิมของผู้ป่วย</div>
+                  <strong>ปฏิทินนัด 3 เดือน &amp; นับวันนัด</strong>
+                  <div class="text-sm text-muted">เลือกวันทำการ (เปิดแท็บสรุปนัดรายคลินิกอัตโนมัติ) • ล็อกวันหยุด • แสดงกรอบสีวันที่มีนัดเดิมและตัวนับจำนวนวัน</div>
                 </div>
                 <div class="guide-zone-card" style="border-top:3.5px solid #0284c7; background:#f0f9ff;">
                   <div class="guide-zone-badge" style="background:#0284c7; color:#fff;">โซนกลางบน (ฟ้า)</div>
                   <strong>เลือกช่วงเวลา Slot</strong>
-                  <div class="text-sm text-muted">แสดงคิวเป็นรูปคน • แจ้งเตือนหากนัดซ้ำคลินิกเดิม เวลาชนข้ามคลินิก หรือมีนัดเดิมให้กดย้ายได้ทันที</div>
+                  <div class="text-sm text-muted">แสดงคิวเป็นรูปคน • แจ้งเตือนนัดซ้ำ/เวลาชนข้ามคลินิก • มีปุ่มลัด <strong>ย้ายเป็นนัด Slot</strong> เมื่อมีนัดเดิม</div>
                 </div>
                 <div class="guide-zone-card" style="border-top:3.5px solid #4f46e5; background:#eef2ff;">
                   <div class="guide-zone-badge" style="background:#4f46e5; color:#fff;">โซนกลางล่าง (Indigo)</div>
-                  <strong>ตารางนัดของ HN &amp; รายชื่อวันนี้</strong>
-                  <div class="text-sm text-muted">เปิดเริ่มต้นที่แท็บรายการนัดของ HN (กรองนัดคลินิกนี้) • มีปุ่ม พิมพ์ / ย้ายนัด / ลบ ชัดเจน</div>
+                  <strong>สรุปนัดรายคลินิก • คนไข้วันนี้ • นัดของ HN</strong>
+                  <div class="text-sm text-muted">ครบ 3 แท็บ: ยอดนัดรายคลินิกพร้อมแถบแจ้งเตือน <strong>แพทย์ลา/งดนัด</strong> (คลิกสลับคลินิกได้), คนไข้วันนี้ และนัดของ HN พร้อมปุ่ม พิมพ์ / ย้ายนัด / ลบ</div>
                 </div>
                 <div class="guide-zone-card" style="border-top:3.5px solid #16a34a; background:#f0fdf4;">
                   <div class="guide-zone-badge" style="background:#16a34a; color:#fff;">โซนขวา (เขียว)</div>
@@ -4554,8 +4554,8 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="guide-step-card">
                   <span class="guide-step-num" style="background:#d97706;">4</span>
                   <div>
-                    <strong>ย้ายนัด &amp; จัดการ LAB ในหน้าเดียว</strong>
-                    <div class="text-sm text-muted">กดปุ่ม <strong>ย้ายนัด (ไอคอนสีเหลืองข้าง Printer)</strong> เพื่อเปลี่ยนคลินิก/วัน/Slot ว่าง พร้อมติ๊กย้ายหรือลบ LAB/X-RAY/คลินิกอื่นเดิม และเพิ่ม LAB ใหม่ได้ทันที</div>
+                    <strong>ย้ายนัด / ย้ายนัดปกติ → Slot &amp; จัดการ LAB ในหน้าเดียว</strong>
+                    <div class="text-sm text-muted">กดปุ่ม <strong>ย้ายนัด (ไอคอนสีเหลืองข้าง Printer)</strong> ได้ทั้งนัด Slot และ <strong>นัดปกติจาก HIS</strong> เพื่อเปลี่ยนเป็น Slot ว่าง พร้อมติ๊กย้าย/ลบ LAB-XRAY เดิม และเพิ่ม LAB ใหม่ได้ทันที</div>
                   </div>
                 </div>
               </div>
@@ -4635,7 +4635,8 @@ export async function mountBookingWidget(container, options = {}) {
                 <ul class="text-sm" style="margin:0; padding-left:1.15rem; line-height:1.72; color:#334155;">
                   <li><strong>จัดการนัดคลินิกหลักอัตโนมัติ:</strong> หากยังไม่มีนัดวันนั้นจะบังคับรวม Slot อัตโนมัติ แต่ถ้ามีนัดคลินิกนี้แล้วจะสลับเป็นโหมดสั่งเพิ่มเฉพาะ LAB / X-RAY ทันที</li>
                   <li><strong>ตรวจเวลาชนข้ามคลินิก (ทั้งลงนัด &amp; ย้ายนัด):</strong> แจ้งเตือนสีแดงทันทีหากเวลาของนัดคลินิกอื่นทับซ้อนกับ Slot ที่เลือก</li>
-                  <li><strong>กันเผลอนัดใหม่แทนย้ายนัด:</strong> หากผู้ป่วยมีนัดเดิมของคลินิกนี้ในวันอื่น จะมีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong></li>
+                  <li><strong>กันเผลอนัดใหม่แทนย้ายนัด:</strong> หากผู้ป่วยมีนัดเดิมของคลินิกนี้ (ทั้ง Slot และนัดปกติ) จะมีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong> / <strong>"ย้ายเป็นนัด Slot"</strong></li>
+                  <li><strong>แจ้งเตือนแพทย์ลา &amp; ซิงก์เรียลไทม์:</strong> แสดงแถบแจ้งเตือน <strong>แพทย์ลา/งดนัด</strong> (<code>psn_dct_la</code>) ในแท็บสรุปนัดรายคลินิก และซิงก์ตาราง Slot ข้ามแท็บอัตโนมัติเมื่อ Admin ปรับตั้งค่า</li>
                   <li><strong>กันซ้ำครบวงจร &amp; ล็อกการเขียนชนกัน:</strong> บล็อกวันหยุด/วันย้อนหลัง/LAB-XRAY-หัตถการซ้ำ (รวมถึงตอนย้ายรายการร่วม) และใช้ DB Lock กันกดบันทึกพร้อมกัน</li>
                   <li><strong>ดักจับรายการค้าง &amp; Audit Log:</strong> เตือนหากพิมพ์ LAB/X-RAY ค้างไว้แล้วยังไม่ได้กด <code>+ เพิ่ม</code> และบันทึกประวัติทุกการสร้าง/ย้าย/ลบ</li>
                 </ul>
@@ -4679,7 +4680,7 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="guide-flow-node is-done">
                   <div class="guide-flow-step">5</div>
                   <div class="guide-flow-title">ยืนยัน &amp; บันทึก (F10)</div>
-                  <div class="guide-flow-desc">ตรวจสรุปใน Modal กด <code>Enter</code> → บันทึก HIS + พิมพ์ใบนัด A5</div>
+                  <div class="guide-flow-desc">ตรวจสรุปใน Modal กด <code>Enter</code> → บันทึก HIS + พิมพ์ใบนัด A5 (แสดงเวลาเริ่มนัดชัดเจน)</div>
                 </div>
               </div>
             </div>
@@ -4687,14 +4688,14 @@ export async function mountBookingWidget(container, options = {}) {
             <!-- Flow 2: Reschedule & LAB Planning -->
             <div class="guide-flow-section">
               <div class="guide-flow-head" style="border-left:4px solid #d97706;">
-                <strong>Flow 2: ขั้นตอนการย้ายนัด &amp; จัดการ LAB (Reschedule Planning)</strong>
+                <strong>Flow 2: ขั้นตอนการย้ายนัด &amp; ย้ายนัดปกติ → Slot (Reschedule Planning)</strong>
                 <span class="badge badge-warning">ปุ่มสีเหลืองข้าง Printer</span>
               </div>
               <div class="guide-flow-track">
                 <div class="guide-flow-node">
                   <div class="guide-flow-step" style="background:#d97706;">1</div>
                   <div class="guide-flow-title">เปิดหน้าต่างย้ายนัด</div>
-                  <div class="guide-flow-desc">คลิกปุ่มย้ายนัดข้าง Printer หรือปุ่ม <strong>"ย้ายนัดเดิมแทน"</strong></div>
+                  <div class="guide-flow-desc">คลิกปุ่มย้ายนัดได้ทั้ง <strong>นัด Slot</strong> และ <strong>นัดปกติจาก HIS</strong> หรือปุ่มลัด <strong>"ย้ายเป็นนัด Slot"</strong></div>
                 </div>
                 <div class="guide-flow-arrow">→</div>
                 <div class="guide-flow-node">
@@ -4743,9 +4744,9 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="guide-rule-card" style="border-top:3px solid #16a34a;">
                   <strong style="color:#15803d;">สิทธิ์การลบ &amp; ยกเลิกนัด</strong>
                   <ul class="text-sm" style="margin:0.35rem 0 0; padding-left:1.1rem; line-height:1.65;">
-                    <li>ลบได้เฉพาะนัดที่สร้างจาก <strong>Slot / HiSlot-Web</strong></li>
-                    <li>ลบนัดหลักสามารถติ๊กลบ LAB / X-RAY / คลินิกอื่นร่วมได้พร้อมกัน</li>
-                    <li>นัดเดิมที่คีย์จาก HIS โดยตรงจะถูกล็อกไม่ให้ลบ และเก็บ Audit Log ทุกครั้ง</li>
+                    <li>ลบได้เฉพาะนัดที่สร้างจาก <strong>Slot / HiSlot-Web</strong> (ติ๊กลบ LAB / X-RAY / คลินิกอื่นร่วมได้)</li>
+                    <li><strong>Admin</strong> (เมื่อไม่ล็อกคลินิก) ลบได้ทุกคลินิก • ผู้ใช้ทั่วไปกด <strong>"สลับคลินิก"</strong> เพื่อจัดการ/ลบได้ (โหมดล็อกคลินิกจาก HIS ลบได้เฉพาะคลินิกตนเอง)</li>
+                    <li>นัดเดิมที่คีย์จาก HIS โดยตรงจะถูกล็อกไม่ให้ลบ (แต่สามารถกดย้ายเป็นนัด Slot ได้) และเก็บ Audit Log ทุกครั้ง</li>
                   </ul>
                 </div>
               </div>

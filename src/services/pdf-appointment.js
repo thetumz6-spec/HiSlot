@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit-table';
 import { ROOT_DIR } from '../config/env.js';
-import { intToTimeStr, toYmd } from '../utils/hi-rules.js';
+import { intToTimeStr, subtractMinutesFromTime, toYmd } from '../utils/hi-rules.js';
 
 const FONT_BOLD = path.join(ROOT_DIR, 'assets', 'fonts', 'THSarabun Bold.ttf');
 const FONT_REG = path.join(ROOT_DIR, 'assets', 'fonts', 'THSarabun.ttf');
@@ -164,8 +164,16 @@ function extractSlotStartTime(slotLabel, fallback = '') {
   return String(fallback || '').trim().replace(':', '.');
 }
 
+function subtractMinutesFromStepTime(rawTime, mins) {
+  const raw = String(rawTime || '').trim();
+  const m = raw.match(/^(\d{1,2})[:.](\d{2})/);
+  if (!m) return '';
+  const normalized = `${m[1].padStart(2, '0')}:${m[2]}`;
+  return subtractMinutesFromTime(normalized, mins);
+}
+
 /**
- * Build chronologically sorted step-by-step items (LAB -> X-RAY -> PRCD -> Clinic)
+ * Build chronologically sorted step-by-step items (REG -> LAB -> X-RAY -> PRCD -> Clinic)
  */
 function buildChronologicalSteps(page) {
   const steps = [];
@@ -266,6 +274,25 @@ function buildChronologicalSteps(page) {
   }
 
   steps.sort((a, b) => (a.sortTime - b.sortTime) || (a.tie - b.tie));
+
+  // Prepend registration step 15 minutes before the first step
+  if (steps.length > 0) {
+    const firstClinical = steps[0];
+    const regTime = subtractMinutesFromStepTime(firstClinical.rawTime, 15);
+    steps.unshift({
+      kind: 'REG',
+      rawTime: regTime,
+      sortTime: regTime ? parseTimeSortKey(regTime) : -1,
+      tie: -1,
+      timeText: regTime ? `${regTime} น.` : 'ลงทะเบียน',
+      badgeBg: '#e0f2fe',
+      badgeBorder: '#0284c7',
+      badgeColor: '#075985',
+      title: 'มาลงทะเบียน',
+      detail: 'ยื่นใบนัดและบัตรประชาชนที่จุดลงทะเบียน (ก่อนเวลานัด 15 นาที)',
+    });
+  }
+
   return steps;
 }
 
@@ -452,9 +479,9 @@ export async function generateAppointmentPdfBuffer({
     // Vertical divider
     doc.save().strokeColor('#e2c98d').lineWidth(1.4).moveTo(334, heroY + 14).lineTo(334, heroY + heroH - 14).stroke().restore();
 
-    // Build chronological steps first so the Hero Time shows the earliest arrival step (e.g. LAB 07:00 น.)
+    // Build chronological steps first so the Hero Time shows the earliest clinical arrival step (e.g. LAB 07:00 น.)
     const steps = buildChronologicalSteps(page);
-    const firstStep = steps[0] || null;
+    const firstStep = steps.find(s => s.kind !== 'REG') || null;
 
     // Right half: Big Clock icon + Earliest Appointment Time Label + Extra-Bold Huge Time
     drawClockIcon(doc, 369, heroY + 54, 25);
@@ -550,10 +577,15 @@ export async function generateAppointmentPdfBuffer({
 
     let stepGap = 6;
     let layout = measureStepsTotal(titleSz, detailSz, stepGap);
-    for (let k = 0; k < 8 && layout.total > availBodyH; k++) {
-      titleSz = Math.max(12.5, titleSz - 0.5);
-      detailSz = Math.max(12, detailSz - 0.5);
-      stepGap = Math.max(3, stepGap - 0.5);
+    for (let k = 0; k < 12 && layout.total > availBodyH; k++) {
+      titleSz = Math.max(11, titleSz - 0.5);
+      detailSz = Math.max(10.5, detailSz - 0.5);
+      if (steps.length >= 4) {
+        pillH = Math.max(16, pillH - 0.5);
+        pillFontSz = Math.max(12.5, pillFontSz - 0.3);
+        circleR = Math.max(7.5, circleR - 0.25);
+      }
+      stepGap = Math.max(2, stepGap - 0.5);
       layout = measureStepsTotal(titleSz, detailSz, stepGap);
     }
 

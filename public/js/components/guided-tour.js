@@ -70,6 +70,13 @@ export function getPortalIntroSteps() {
       title: 'ปรับขนาดตัวอักษรได้ทันที (100% – 200%)',
       body: 'เลือกขนาดตัวอักษรที่อ่านสบายตาสำหรับหน้าจอปฏิบัติงาน ระบบจะจดจำค่าไว้ให้อัตโนมัติในเบราว์เซอร์เครื่องนี้',
     },
+    {
+      section: 'แถบเครื่องมือด้านบน',
+      selector: '#btn-close-window',
+      placement: 'bottom',
+      title: 'ปุ่มปิดหน้าต่าง (×) สำหรับงานที่เปิดจาก HIS',
+      body: 'กดปุ่มกากบาทสีแดงมุมขวาบนเพื่อปิดหน้าต่างระบบ HiSlot ได้ทันทีเมื่อลงนัดเสร็จสิ้น',
+    },
   ];
 }
 
@@ -134,7 +141,7 @@ export function getBookingSteps() {
       selector: '.cockpit-cal',
       placement: 'right',
       title: 'โซนซ้าย: ปฏิทินนัด 3 เดือน & ตัวนับวันนัด (ล็อกวันหยุดอัตโนมัติ)',
-      body: 'จิ้มเลือกวันทำการที่ต้องการลงนัด พร้อมแถบ <strong>นับจำนวนวันจากวันนี้ถึงวันนัด</strong> ใต้คำอธิบายสี • <strong>กรอบเขียว</strong> = มีนัด Slot • <strong>กรอบเหลือง</strong> = มีนัดคลินิกอื่น • วันหยุดและวันย้อนหลังจะถูกล็อกอัตโนมัติ',
+      body: 'จิ้มเลือกวันทำการที่ต้องการลงนัด (ระบบจะเปิดแท็บ <strong>สรุปนัดรายคลินิก</strong> และแสดงแจ้งเตือน <strong>แพทย์ลา/งดนัด</strong> ให้อัตโนมัติ) พร้อมแถบ <strong>นับจำนวนวันถึงวันนัด</strong> • <strong>กรอบเขียว</strong> = มีนัด Slot • <strong>กรอบเหลือง</strong> = มีนัดคลินิกอื่น',
     },
     {
       view: 'booking',
@@ -142,15 +149,15 @@ export function getBookingSteps() {
       selector: '.cockpit-slots-card',
       placement: 'bottom',
       title: 'โซนกลางบน: เลือกช่วงเวลา Slot ที่ว่าง',
-      body: 'เลือกช่วงเวลาตรวจด้วยเมาส์หรือลูกศร <kbd>←</kbd> <kbd>→</kbd> ระบบจะแสดงโควต้าเป็นรูปคน และแจ้งเตือนทันทีหาก <strong>นัดซ้ำคลินิกเดิม</strong> หรือ <strong>เวลาชนกับคลินิกอื่น</strong>',
+      body: 'เลือกช่วงเวลาตรวจด้วยเมาส์หรือลูกศร <kbd>←</kbd> <kbd>→</kbd> ระบบจะแสดงโควต้าเป็นรูปคน พร้อมแจ้งเตือนทันทีหาก <strong>นัดซ้ำคลินิกเดิม</strong>, <strong>เวลาชนข้ามคลินิก</strong> หรือมีปุ่มลัด <strong>ย้ายเป็นนัด Slot</strong> เมื่อพบว่ามีนัดปกติเดิมอยู่แล้ว',
     },
     {
       view: 'booking',
       section: 'จัดการนัดแบบ Slot • ขั้นตอนที่ 4',
       selector: '#bw-upcoming-card',
       placement: 'top',
-      title: 'โซนกลางล่าง: ตารางนัดทั้งหมดของ HN & รายชื่อวันนี้',
-      body: 'ตรวจสอบรายการนัดเดิมของผู้ป่วย สลับดูรายชื่อคนไข้วันนี้ และกดปุ่มท้ายแถวเพื่อ <strong>พิมพ์ใบนัด A5</strong>, <strong>ย้ายนัด (ปุ่มสีเหลือง)</strong> หรือ <strong>ลบนัด</strong> ได้ทันที',
+      title: 'โซนกลางล่าง: สรุปนัดรายคลินิก • คนไข้วันนี้ • นัดทั้งหมดของ HN',
+      body: 'สลับดูได้ครบ 3 แท็บ: <strong>สรุปนัดรายคลินิก</strong> (ดูยอดนัด Slot/ปกติ, แถบแจ้งเตือน <strong>แพทย์ลา/งดนัด</strong> และคลิกแถวเพื่อสลับคลินิกได้), <strong>รายชื่อคนไข้วันนี้</strong> และ <strong>รายการนัดของ HN</strong> • กดปุ่มท้ายแถวเพื่อ <strong>พิมพ์ใบนัด A5</strong>, <strong>ย้ายนัด (รองรับทั้ง Slot และย้ายนัดปกติ → Slot)</strong> หรือ <strong>ลบนัด</strong> ได้ทันที',
     },
     {
       view: 'booking',
@@ -174,7 +181,7 @@ export function getBookingSteps() {
       selector: '.cockpit-order-footer',
       placement: 'top',
       title: 'บันทึกนัด (F10) & พิมพ์ใบนัด A5 อัตโนมัติ',
-      body: 'ติ๊กช่อง <strong>พิมพ์ใบนัด</strong> หากต้องการเปิดหน้าพิมพ์ PDF A5 อัตโนมัติ จากนั้นกด <strong>บันทึก (F10)</strong> → ตรวจสอบหน้าสรุปแล้วกด <kbd>Enter</kbd> เพื่อยืนยันทันที',
+      body: 'ติ๊กช่อง <strong>พิมพ์ใบนัด</strong> หากต้องการเปิดหน้าพิมพ์ PDF A5 อัตโนมัติ (แสดงเวลาเริ่มนัดชัดเจน เช่น 09.00 น.) จากนั้นกด <strong>บันทึก (F10)</strong> → ตรวจสอบหน้าสรุปแล้วกด <kbd>Enter</kbd> เพื่อยืนยันทันที',
     },
   ];
 }
@@ -186,8 +193,8 @@ export function getSlotSetupSteps() {
       section: 'ตั้งค่าตาราง Slot (Admin)',
       selector: '#ss-root .card:first-child',
       placement: 'bottom',
-      title: 'คำนวณตาราง Slot อัตโนมัติ',
-      body: 'กำหนดเวลาเริ่ม-สิ้นสุด (เช่น 09:00–14:00), ระยะเวลาต่อ Slot, เวลาพักเที่ยง, โควต้า และวันทำการ จ-ศ จากนั้นกด <strong>คำนวณ Slot อัตโนมัติ</strong> (เลือกใช้กับทุกคลินิกพร้อมกันได้)',
+      title: 'คำนวณตาราง Slot อัตโนมัติ & ซิงก์เรียลไทม์',
+      body: 'กำหนดเวลาเริ่ม-สิ้นสุด (เช่น 09:00–14:00), ระยะเวลาต่อ Slot, เวลาพักเที่ยง, โควต้า และวันทำการ จ-ศ แล้วกด <strong>คำนวณ Slot อัตโนมัติ</strong> (คงรหัส Slot เดิมไม่ให้นัดเดิมหลุด และซิงก์หน้าลงนัดทุกแท็บอัตโนมัติ)',
     },
     {
       view: 'slot-setup',
@@ -530,7 +537,7 @@ export function openTourLauncher({
           <div class="htour-launch-icon" style="background:#1d4ed8; color:#fff;">★</div>
           <div style="flex:1; text-align:left;">
             <div class="htour-launch-title">ทัวร์ครบทุกเมนูทั้งระบบ (แนะนำสำหรับผู้เริ่มต้น)</div>
-            <div class="htour-launch-desc">พาเดินครบทุกหน้าอัตโนมัติ: แถบเมนู → Dashboard → ลงนัด Slot → ตั้งค่า Slot → ตั้งค่าระบบ (19 ขั้นตอน)</div>
+            <div class="htour-launch-desc">พาเดินครบทุกหน้าอัตโนมัติ: แถบเมนู → Dashboard → ลงนัด Slot → ตั้งค่า Slot → ตั้งค่าระบบ (20 ขั้นตอน)</div>
           </div>
           <span class="htour-launch-go">เริ่ม ▶</span>
         </button>

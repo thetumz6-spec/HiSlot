@@ -106,20 +106,26 @@ async function boot() {
     });
   }
 
-  const closeWinBtn = document.getElementById('btn-close-window');
-  if (closeWinBtn) {
-    closeWinBtn.onclick = () => {
+  const tryCloseWindow = (fallbackToLogin = false) => {
+    window.close();
+    try {
+      window.open('', '_self');
       window.close();
-      try {
-        window.open('', '_self');
-        window.close();
-      } catch {}
-      setTimeout(() => {
-        if (!window.closed) {
+    } catch {}
+    setTimeout(() => {
+      if (!window.closed) {
+        if (fallbackToLogin) {
+          window.location.href = '/login';
+        } else {
           showToast('เบราว์เซอร์ไม่อนุญาตให้ปิดแท็บนี้โดยอัตโนมัติ กรุณากด Ctrl+W หรือปุ่มปิดแท็บ', 'info', 3000);
         }
-      }, 250);
-    };
+      }
+    }, 250);
+  };
+
+  const closeWinBtn = document.getElementById('btn-close-window');
+  if (closeWinBtn) {
+    closeWinBtn.onclick = () => tryCloseWindow(false);
   }
 
   // Check authentication
@@ -148,8 +154,10 @@ async function boot() {
 
   // Logout
   document.getElementById('btn-logout').onclick = async () => {
-    await api('/api/auth/logout', { method: 'POST' });
-    window.location.href = '/login';
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch {}
+    tryCloseWindow(true);
   };
 
   // Start at Dashboard (or hash route)

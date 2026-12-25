@@ -835,7 +835,7 @@
               <span class="cover-tag">4. ตั้งค่า Slot &amp; Admin</span>
             </div>
             <div style="font-size:13.5px; color:#94a3b8; display:flex; align-items:center; gap:14px;">
-              <span>เวอร์ชันเอกสาร: <strong>v1.0</strong></span>
+              <span>เวอร์ชันเอกสาร: <strong>v1.1 (อัปเดตล่าสุด)</strong></span>
               <span>•</span>
               <span>กด <kbd style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.3);">→</kbd> เพื่อเริ่มนำเสนอ หรือกด <strong>พิมพ์ PDF</strong> ด้านล่าง</span>
             </div>
@@ -877,7 +877,7 @@
                 <div class="ui-dots"><i style="background:#ef4444;"></i><i style="background:#f59e0b;"></i><i style="background:#22c55e;"></i></div>
                 <span>แถบข้อมูลผู้ป่วย (HN / ชื่อ-สกุล / อายุ / สิทธิ์ / VN) + แถบเลือกคลินิกนัด (← / →)</span>
               </div>
-              <span style="font-size:11.5px; color:#bae6fd;">กด ? มุมบนเพื่อเปิดคู่มือในหน้าจอได้ตลอดเวลา</span>
+              <span style="font-size:11.5px; color:#bae6fd;">กด ? เปิดคู่มือ • ปุ่ม × มุมขวาบนปิดหน้าต่าง</span>
             </div>
 
             <div class="cockpit-mock">
@@ -936,13 +936,13 @@
                 <div class="zone-box zone-indigo flex-1">
                   <div class="flex items-center justify-between">
                     <span class="pill pill-indigo">โซนกลางล่าง (Indigo)</span>
-                    <span style="font-size:11px; color:#4338ca; font-weight:700;">2 แท็บสลับดูได้</span>
+                    <span style="font-size:11px; color:#4338ca; font-weight:700;">3 แท็บสลับดูได้</span>
                   </div>
-                  <div style="font-size:13px; font-weight:800; color:var(--navy);">รายการนัดทั้งหมดของ HN | รายชื่อคนไข้วันนี้</div>
+                  <div style="font-size:13px; font-weight:800; color:var(--navy);">สรุปนัดรายคลินิก | คนไข้วันนี้ | นัดของ HN</div>
                   <div style="font-size:11.5px; color:var(--slate-700); line-height:1.5;">
-                    • กรองดู <strong>นัดทั้งหมด / นัดคลินิกนี้</strong> และ <strong>ยังไม่มาถึง / ย้อนหลัง 3 เดือน</strong><br>
-                    • ปุ่มจัดการท้ายแถวชัดเจน: <span class="pill pill-blue" style="padding:1px 7px; font-size:10.5px;">พิมพ์ A5</span> <span class="pill pill-amber" style="padding:1px 7px; font-size:10.5px;">ย้ายนัด</span> <span class="pill pill-red" style="padding:1px 7px; font-size:10.5px;">ลบ</span><br>
-                    • แท็บ "รายชื่อคนไข้วันนี้" คลิกกรองตาม Slot หรือค้นหา HN/ชื่อ ได้ทันที
+                    • <strong>แท็บสรุปนัดรายคลินิก:</strong> เปิดอัตโนมัติเมื่อจิ้มวันในปฏิทิน แสดงยอด Slot/ปกติ + แถบ <strong>⚠ แพทย์ลา/งดนัด</strong> (คลิกแถวเพื่อสลับคลินิกได้)<br>
+                    • ปุ่มจัดการท้ายแถว: <span class="pill pill-blue" style="padding:1px 7px; font-size:10.5px;">พิมพ์ A5</span> <span class="pill pill-amber" style="padding:1px 7px; font-size:10.5px;">ย้ายนัด (Slot &amp; ปกติ→Slot)</span> <span class="pill pill-red" style="padding:1px 7px; font-size:10.5px;">ลบ</span><br>
+                    • สลับดู "รายชื่อคนไข้วันนี้" และ "รายการนัดของ HN" (กรองคลินิก/ช่วงเวลา) ได้ทันที
                   </div>
                 </div>
               </div>
@@ -1009,7 +1009,7 @@
               <ul class="check-list" style="font-size:13.5px;">
                 <li><span class="check-dot" style="background:var(--navy);">•</span><span>หากเปิดจากหน้าเว็บ กรอก <strong>HN</strong> แล้วกด <kbd>Enter</kbd> ระบบดึงข้อมูลผู้ป่วย + Visit ล่าสุด + ประวัตินัด 3 เดือนอัตโนมัติ</span></li>
                 <li><span class="check-dot" style="background:var(--navy);">•</span><span>ใช้ลูกศร <kbd>←</kbd> <kbd>→</kbd> เลือกคลินิกที่เปิดใช้งาน Slot แล้วกด <kbd>Enter</kbd> เพื่อลงไปเลือก Slot ทันที</span></li>
-                <li><span class="check-dot" style="background:var(--navy);">•</span><span>หากจิ้มวันที่ผู้ป่วยมีนัดเดิมอยู่แล้ว ระบบจะเปิดหน้าต่างสรุปนัดในวันนั้นให้ตรวจสอบทันที</span></li>
+                <li><span class="check-dot" style="background:var(--navy);">•</span><span>เมื่อจิ้มวันบนปฏิทิน ระบบเปิดแท็บ <strong>สรุปนัดรายคลินิก</strong> พร้อมแถบแจ้งเตือน <strong>แพทย์ลา/งดนัด</strong> (<code>psn_dct_la</code>) และสรุปนัดเดิมของ HN ในวันนั้นทันที</span></li>
               </ul>
 
               <div class="card-soft" style="margin-top:auto;">
@@ -1060,7 +1060,7 @@
                 <ul class="check-list" style="font-size:12.5px; gap:5px;">
                   <li><span class="check-dot" style="background:var(--red); width:17px; height:17px;">✕</span><span><strong>นัดซ้ำคลินิกเดิมในวันเดียวกัน:</strong> แจ้งเตือนสีแดงและบล็อกไม่ให้บันทึกซ้ำ</span></li>
                   <li><span class="check-dot" style="background:var(--amber); width:17px; height:17px;">!</span><span><strong>เวลาชนกับคลินิกอื่น:</strong> แจ้งเตือนทันทีหากเวลาทับซ้อนกับนัดคลินิกอื่นในวันเดียวกัน</span></li>
-                  <li><span class="check-dot" style="background:var(--blue); width:17px; height:17px;">⇄</span><span><strong>มีนัดเดิมของคลินิกนี้ในวันอื่น:</strong> มีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong> ป้องกันการนัดซ้อน</span></li>
+                  <li><span class="check-dot" style="background:var(--blue); width:17px; height:17px;">⇄</span><span><strong>มีนัดเดิมของคลินิกนี้ (ทั้ง Slot หรือนัดปกติ):</strong> มีปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong> หรือ <strong>"ย้ายเป็นนัด Slot"</strong> ป้องกันการนัดซ้อน</span></li>
                 </ul>
               </div>
             </div>
@@ -1321,7 +1321,7 @@
                 <div class="card-title"><span class="flow-num" style="background:var(--green);">2</span> พิมพ์ใบนัดขนาด A5 (PDF) อัตโนมัติ</div>
                 <ul class="check-list" style="font-size:13.5px;">
                   <li><span class="check-dot" style="background:var(--green);">✓</span><span>ติ๊กช่อง <strong>☑ พิมพ์ใบนัด</strong> ข้างปุ่มบันทึก (ระบบจำค่าไว้ให้ในเบราว์เซอร์) เพื่อเปิดหน้าต่างพรีวิว PDF A5 อัตโนมัติหลังบันทึก</span></li>
-                  <li><span class="check-dot" style="background:var(--green);">✓</span><span>แสดงครบทั้งวัน-เวลา Slot, รายการ LAB/X-RAY, คำแนะนำการงดอาหาร, ชื่อแพทย์ และสามารถพิมพ์ซ้ำได้ตลอดจากตารางนัด</span></li>
+                  <li><span class="check-dot" style="background:var(--green);">✓</span><span>แสดงชัดเจนทั้ง <strong>เวลาเริ่มนัด (เช่น 09.00 น.)</strong>, รายการ LAB/X-RAY, คำแนะนำการงดอาหาร, ชื่อแพทย์ และพิมพ์ซ้ำได้ตลอดจากตารางนัด</span></li>
                 </ul>
               </div>
 
@@ -1371,14 +1371,14 @@
           <!-- Flow 2: Reschedule -->
           <div class="card" style="border-top:4px solid var(--amber);">
             <div class="flex items-center justify-between" style="margin-bottom:10px;">
-              <div class="card-title" style="margin:0;">ขั้นตอนการย้ายนัด &amp; จัดการ LAB ร่วม (กดปุ่มสีเหลืองข้างไอคอน Printer)</div>
+              <div class="card-title" style="margin:0;">ขั้นตอนการย้ายนัด &amp; ย้ายนัดปกติ → นัด Slot (กดปุ่มสีเหลืองข้างไอคอน Printer)</div>
               <span class="pill pill-amber">Atomic Transaction</span>
             </div>
             <div class="flow-row">
               <div class="flow-node" style="background:#fffbeb; border-color:#fcd34d;">
                 <div class="flow-num" style="background:var(--amber);">1</div>
                 <div style="font-size:13.5px; font-weight:800; color:var(--navy);">เปิดหน้าต่างย้ายนัด</div>
-                <div style="font-size:12px; color:var(--slate-700);">คลิกปุ่มย้ายนัดสีเหลืองท้ายแถว หรือปุ่มลัด <strong>"ย้ายนัดเดิมแทน"</strong></div>
+                <div style="font-size:12px; color:var(--slate-700);">กดปุ่มย้ายนัดได้ทั้ง <strong>นัด Slot</strong> และ <strong>นัดปกติจาก HIS</strong> หรือปุ่มลัด <strong>"ย้ายเป็นนัด Slot"</strong></div>
               </div>
               <div class="flow-arrow" style="color:var(--amber);">→</div>
               <div class="flow-node" style="background:#fffbeb; border-color:#fcd34d;">
@@ -1408,14 +1408,14 @@
               <ul class="check-list" style="font-size:13.5px;">
                 <li><span class="check-dot" style="background:var(--green);">✓</span><span>ลบได้เฉพาะรายการนัดที่สร้างจากระบบ <strong>Slot / HiSlot-Web</strong> เท่านั้น</span></li>
                 <li><span class="check-dot" style="background:var(--green);">✓</span><span>เมื่อลบนัดหลัก สามารถติ๊กลบรายการ <strong>LAB / X-RAY / คลินิกอื่นร่วม</strong> ในวันเดียวกันได้พร้อมกัน</span></li>
-                <li><span class="check-dot" style="background:var(--red);">✕</span><span>รายการนัดเดิมที่คีย์ตรงจากโปรแกรม HIS จะถูก <strong>ล็อกห้ามลบ</strong> เพื่อความปลอดภัยของข้อมูล</span></li>
+                <li><span class="check-dot" style="background:var(--red);">✕</span><span>รายการนัดเดิมที่คีย์ตรงจากโปรแกรม HIS จะถูก <strong>ล็อกห้ามลบ</strong> (แต่สามารถกดปุ่มย้ายเพื่อแปลงเป็น <strong>นัด Slot</strong> ได้)</span></li>
               </ul>
             </div>
 
             <div class="card" style="border-left:4px solid var(--indigo); background:var(--indigo-light);">
               <div class="card-title" style="color:#3730a3;">การป้องกันข้อมูล &amp; Audit Log</div>
               <ul class="check-list" style="font-size:13.5px;">
-                <li><span class="check-dot" style="background:var(--indigo);">i</span><span>ระบบแยกสิทธิ์คลินิก: หากเปิดจาก HIS (โหมดล็อกคลินิก) จะแก้ไข/ลบได้เฉพาะนัดของคลินิกตนเอง</span></li>
+                <li><span class="check-dot" style="background:var(--indigo);">i</span><span>ระบบแยกสิทธิ์คลินิก: <strong>Admin</strong> (ไม่ล็อกคลินิก) ลบได้ทุกคลินิก • ผู้ใช้ทั่วไปกด <strong>"สลับคลินิก"</strong> เพื่อจัดการได้ • โหมดล็อกคลินิกจาก HIS ลบได้เฉพาะคลินิกตนเอง</span></li>
                 <li><span class="check-dot" style="background:var(--indigo);">i</span><span>ทุกการ <strong>สร้าง (CREATE) / ย้าย (RESCHEDULE) / ลบ (DELETE)</strong> ถูกบันทึกผู้ทำรายการ (<code>dct</code>) วันเวลา และรายละเอียดเดิม-ใหม่ลงตาราง <code>slot_oapp_log</code></span></li>
               </ul>
             </div>
@@ -1627,7 +1627,7 @@
                 </div>
               </div>
               <div style="margin-top:auto; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 12px; font-size:12.5px; color:#1e40af;">
-                <strong>เคล็ดลับ:</strong> สามารถเปิดสวิตช์ <em>"ใช้ตารางนี้กับทุกคลินิกในระบบ"</em> เพื่อสร้างมาตรฐานเดียวกันทั้งโรงพยาบาลได้ในครั้งเดียว
+                <strong>เคล็ดลับ:</strong> เปิดสวิตช์ <em>"ใช้ตารางนี้กับทุกคลินิกในระบบ"</em> ได้ในครั้งเดียว โดยระบบจะ <strong>คงรหัส Slot เดิม</strong> (นัดเดิมไม่หลุด) และ <strong>ซิงก์หน้าลงนัดทุกแท็บอัตโนมัติ</strong>
               </div>
             </div>
 
@@ -1817,8 +1817,8 @@
               <div style="font-size:17px; font-weight:800; margin-bottom:8px;">3 เคล็ดลับใช้งานให้คล่องตั้งแต่วันแรก</div>
               <ul class="check-list" style="color:#e2e8f0; font-size:13.5px;">
                 <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">1</span><span>กดปุ่ม <strong style="color:#fff;">พาทัวร์การใช้งาน</strong> บนแถบด้านบน หรือปุ่ม <strong style="color:#fff;">?</strong> เพื่อเปิดคู่มือ/ดาวน์โหลด PDF ได้ทุกเมื่อ</span></li>
-                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">2</span><span>ปรับขนาดตัวอักษร <strong style="color:#fff;">125%–150%</strong> บนแถบด้านบนหากหน้าจอมีขนาดใหญ่</span></li>
-                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">3</span><span>หากต้องการเลื่อนนัดผู้ป่วย ให้ใช้ปุ่ม <strong style="color:#fde047;">ย้ายนัด</strong> แทนการลบแล้วสร้างใหม่</span></li>
+                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">2</span><span>ปรับขนาดตัวอักษร <strong style="color:#fff;">125%–150%</strong> บนแถบด้านบน และกดปุ่ม <strong style="color:#fca5a5;">×</strong> มุมขวาบนเพื่อปิดหน้าต่างเมื่อใช้งานเสร็จ</span></li>
+                <li><span class="check-dot" style="background:#38bdf8; color:#0f2544;">3</span><span>หากต้องการเลื่อนนัดหรือเปลี่ยนนัดปกติเป็น Slot ให้ใช้ปุ่ม <strong style="color:#fde047;">ย้ายนัด</strong> แทนการลบแล้วสร้างใหม่</span></li>
               </ul>
             </div>
 
