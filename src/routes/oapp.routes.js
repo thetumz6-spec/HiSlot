@@ -1305,8 +1305,9 @@ export default async function oappRoutes(fastify) {
 
     const isSlot = Boolean(cur.slot_id && Number(cur.slot_id) > 0);
     const curItemType = detectItemTypeFromOappCln(cur.cln);
-    if (!isSlot || curItemType !== 'CLINIC') {
-      return reply.code(403).send({ error: 'ย้ายนัดได้เฉพาะรายการนัดคลินิกที่เป็นระบบ Slot เท่านั้น' });
+    const curClnTrimmed = String(cur.cln || '').trim();
+    if (curItemType !== 'CLINIC' || curClnTrimmed === '0') {
+      return reply.code(403).send({ error: 'ย้ายนัดเป็นระบบ Slot ได้เฉพาะรายการนัดคลินิกเท่านั้น' });
     }
 
     if (scopeCln) {
@@ -1588,7 +1589,7 @@ export default async function oappRoutes(fastify) {
       conn.release();
     }
 
-    const noteParts = ['ย้ายนัด'];
+    const noteParts = [isSlot ? 'ย้ายนัด' : 'ย้ายนัดปกติ → Slot'];
     if (movedSiblings) noteParts.push(`ย้าย LAB/X-RAY ร่วม ${movedSiblings} รายการ`);
     if (deletedSiblings) noteParts.push(`ลบรายการร่วม ${deletedSiblings} รายการ`);
     if (addedLabs) noteParts.push(`เพิ่ม LAB ใหม่ ${addedLabs} รายการ`);
@@ -1703,33 +1704,43 @@ export default async function oappRoutes(fastify) {
     const dctMap = await resolveDctNameMap(dctCode ? [dctCode] : []);
     const resolvedDct = dctMap.get(dctCode);
 
-    // Fetch sibling Slot / HiSlot-Web LAB/XRAY/PRCD and OTHER_CLINIC rows attached to this main clinic Slot appointment
+    // Fetch sibling LAB/XRAY/PRCD and HiSlot-Web OTHER_CLINIC rows attached to this main clinic appointment (both Slot and Normal)
     let siblings = [];
-    if (isSlot && itemType === 'CLINIC') {
+    if (itemType === 'CLINIC' && String(cur.cln || '').trim() !== '0') {
       const sibRows = await query(
-        `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id,
-                COALESCE(
-                  NULLIF(TRIM(c_exact.dspname), ''),
-                  NULLIF(TRIM(c_exact.namecln), ''),
-                  NULLIF(TRIM(c_short.dspname), ''),
-                  NULLIF(TRIM(c_short.namecln), ''),
-                  ''
-                ) AS sib_clinic_name
-         FROM oapp o
-         LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
-         LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
-         WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
-           AND (
-             (
-               ((o.slot_id IS NOT NULL AND o.slot_id > 0) OR o.comname = 'HiSlot-Web')
+        isSlot
+          ? `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id,
+                    COALESCE(
+                      NULLIF(TRIM(c_exact.dspname), ''),
+                      NULLIF(TRIM(c_exact.namecln), ''),
+                      NULLIF(TRIM(c_short.dspname), ''),
+                      NULLIF(TRIM(c_short.namecln), ''),
+                      ''
+                    ) AS sib_clinic_name
+             FROM oapp o
+             LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
+             LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
+             WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
+               AND (
+                 (
+                   ((o.slot_id IS NOT NULL AND o.slot_id > 0) OR o.comname = 'HiSlot-Web')
+                   AND (
+                     LEFT(TRIM(o.cln), 1) IN ('7','8')
+                     OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
+                   )
+                 )
+                 OR (o.comname = 'HiSlot-Web' AND (o.slot_id IS NULL OR o.slot_id = 0))
+               )
+             ORDER BY o.cln ASC, o.id ASC`
+          : `SELECT o.id, o.cln, o.dscrptn, o.futime, o.slot_id,
+                    '' AS sib_clinic_name
+             FROM oapp o
+             WHERE o.hn = ? AND o.fudate = ? AND o.vn = ? AND o.id != ?
                AND (
                  LEFT(TRIM(o.cln), 1) IN ('7','8')
                  OR (LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2')
                )
-             )
-             OR (o.comname = 'HiSlot-Web' AND (o.slot_id IS NULL OR o.slot_id = 0))
-           )
-         ORDER BY o.cln ASC, o.id ASC`,
+             ORDER BY o.cln ASC, o.id ASC`,
         [cur.hn, cur.fudate, cur.vn, cur.id]
       );
       siblings = sibRows.map(s => {
