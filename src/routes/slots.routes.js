@@ -191,64 +191,135 @@ export default async function slotsRoutes(fastify) {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      // Map of deleted old slot_setup.id -> replacement new slot_setup.id (only populated when a slot time is actually removed)
+      const remapByOldSlotId = new Map();
+
       for (const targetCln of targetClinics) {
-        // Capture existing slot_setup rows before replacing so existing oapp.slot_id can be remapped safely
-        const oldSlots = await conn.query(
-          'SELECT id, futime_int, is_break FROM slot_setup WHERE BINARY cln = ?',
+        const [oldSlots] = await conn.query(
+          'SELECT id, futime_int, is_break FROM slot_setup WHERE BINARY cln = ? ORDER BY id ASC',
           [targetCln]
         );
-        await conn.query('DELETE FROM slot_setup WHERE BINARY cln = ?', [targetCln]);
+
+        // Reuse existing slot_setup rows in-place when (futime_int, is_break) matches so oapp.slot_id stays valid with zero oapp updates
+        const remainingOld = [...oldSlots];
         const newNonBreakSlots = [];
+
         for (const s of generated) {
-          const [ins] = await conn.query(
-            `INSERT INTO slot_setup
-              (cln, slot_no, slot_label, start_time, end_time, futime_int, max_quota, is_break,
-               allow_lab, lab_times, allow_xray, xray_before_mins, note_template, print_instruction,
-               active_days, is_active, created_by, updated_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-            [
-              targetCln,
-              s.slot_no,
-              s.slot_label,
-              s.start_time,
-              s.end_time,
-              s.futime_int,
-              s.max_quota,
-              s.is_break,
-              s.allow_lab,
-              s.lab_times,
-              s.allow_xray,
-              s.xray_before_mins,
-              sanitizeTis620Text(s.note_template, 90),
-              s.print_instruction,
-              s.active_days,
-              request.user.dct,
-              request.user.dct,
-            ]
+          const matchIdx = remainingOld.findIndex(
+            o => Number(o.futime_int || 0) === Number(s.futime_int) && Boolean(o.is_break) === Boolean(s.is_break)
           );
-          if (!s.is_break && ins?.insertId) {
-            newNonBreakSlots.push({ id: Number(ins.insertId), futime_int: Number(s.futime_int) });
+          if (matchIdx >= 0) {
+            const reused = remainingOld.splice(matchIdx, 1)[0];
+            await conn.query(
+              `UPDATE slot_setup
+               SET slot_no = ?, slot_label = ?, start_time = ?, end_time = ?, futime_int = ?,
+                   max_quota = ?, is_break = ?, allow_lab = ?, lab_times = ?, allow_xray = ?,
+                   xray_before_mins = ?, note_template = ?, print_instruction = ?,
+                   active_days = ?, is_active = 1, updated_by = ?
+               WHERE id = ?`,
+              [
+                s.slot_no,
+                s.slot_label,
+                s.start_time,
+                s.end_time,
+                s.futime_int,
+                s.max_quota,
+                s.is_break,
+                s.allow_lab,
+                s.lab_times,
+                s.allow_xray,
+                s.xray_before_mins,
+                sanitizeTis620Text(s.note_template, 90),
+                s.print_instruction,
+                s.active_days,
+                request.user.dct,
+                Number(reused.id),
+              ]
+            );
+            if (!s.is_break) {
+              newNonBreakSlots.push({ id: Number(reused.id), futime_int: Number(s.futime_int) });
+            }
+          } else {
+            const [ins] = await conn.query(
+              `INSERT INTO slot_setup
+                (cln, slot_no, slot_label, start_time, end_time, futime_int, max_quota, is_break,
+                 allow_lab, lab_times, allow_xray, xray_before_mins, note_template, print_instruction,
+                 active_days, is_active, created_by, updated_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+              [
+                targetCln,
+                s.slot_no,
+                s.slot_label,
+                s.start_time,
+                s.end_time,
+                s.futime_int,
+                s.max_quota,
+                s.is_break,
+                s.allow_lab,
+                s.lab_times,
+                s.allow_xray,
+                s.xray_before_mins,
+                sanitizeTis620Text(s.note_template, 90),
+                s.print_instruction,
+                s.active_days,
+                request.user.dct,
+                request.user.dct,
+              ]
+            );
+            if (!s.is_break && ins?.insertId) {
+              newNonBreakSlots.push({ id: Number(ins.insertId), futime_int: Number(s.futime_int) });
+            }
           }
         }
-        // Remap existing oapp rows pointing to old slot_setup IDs to the matching new slot_setup ID
-        if (oldSlots[0]?.length && newNonBreakSlots.length) {
-          for (const old of oldSlots[0]) {
-            if (old.is_break) continue;
-            const oldFt = Number(old.futime_int || 0);
-            const matchedNew =
-              newNonBreakSlots.find(ns => ns.futime_int === oldFt) ||
-              newNonBreakSlots.reduce((best, ns) =>
-                Math.abs(ns.futime_int - oldFt) < Math.abs(best.futime_int - oldFt) ? ns : best
-              , newNonBreakSlots[0]);
-            if (matchedNew) {
-              await conn.query(
-                'UPDATE oapp SET slot_id = ? WHERE slot_id = ?',
-                [matchedNew.id, Number(old.id)]
-              );
+
+        // Delete only obsolete slot_setup rows that were not reused
+        if (remainingOld.length > 0) {
+          const obsoleteIds = remainingOld.map(o => Number(o.id));
+          await conn.query(
+            `DELETE FROM slot_setup WHERE id IN (${obsoleteIds.map(() => '?').join(',')})`,
+            obsoleteIds
+          );
+          if (newNonBreakSlots.length > 0) {
+            for (const old of remainingOld) {
+              if (old.is_break) continue;
+              const oldFt = Number(old.futime_int || 0);
+              const matchedNew =
+                newNonBreakSlots.find(ns => ns.futime_int === oldFt) ||
+                newNonBreakSlots.reduce((best, ns) =>
+                  Math.abs(ns.futime_int - oldFt) < Math.abs(best.futime_int - oldFt) ? ns : best
+                , newNonBreakSlots[0]);
+              if (matchedNew) {
+                remapByOldSlotId.set(Number(old.id), matchedNew.id);
+              }
             }
           }
         }
       }
+
+      // If any obsolete slot IDs were removed, remap only recent/future oapp rows via fudate index + PRIMARY KEY (avoids 5M+ row full-table scan)
+      if (remapByOldSlotId.size > 0) {
+        const oldIds = [...remapByOldSlotId.keys()];
+        const [affectedOapp] = await conn.query(
+          `SELECT id, slot_id FROM oapp
+           WHERE fudate >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH)
+             AND slot_id IN (${oldIds.map(() => '?').join(',')})`,
+          oldIds
+        );
+        const idsByNewSlot = new Map();
+        for (const row of affectedOapp) {
+          const newSid = remapByOldSlotId.get(Number(row.slot_id));
+          if (!newSid) continue;
+          if (!idsByNewSlot.has(newSid)) idsByNewSlot.set(newSid, []);
+          idsByNewSlot.get(newSid).push(Number(row.id));
+        }
+        for (const [newSid, oappIds] of idsByNewSlot.entries()) {
+          await conn.query(
+            `UPDATE oapp SET slot_id = ? WHERE id IN (${oappIds.map(() => '?').join(',')})`,
+            [newSid, ...oappIds]
+          );
+        }
+      }
+
       await conn.commit();
     } catch (err) {
       await conn.rollback();
@@ -439,32 +510,28 @@ export default async function slotsRoutes(fastify) {
     const date = toYmd(request.query?.date) || getTodayYmd();
     if (!cln) return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
 
-    // Check holiday & weekend
-    const holRows = await query(
-      `SELECT TRIM(holiname) AS holiname FROM holiday WHERE date = ? LIMIT 1`,
-      [date]
-    );
+    // Fetch holiday, clinic, slot_setup, and oapp counts in parallel to minimize DB round-trips
     const dt = new Date(`${date}T00:00:00`);
     const jsDow = dt.getDay(); // 0=Sun..6=Sat
     const isoDow = jsDow === 0 ? 7 : jsDow; // 1=Mon..7=Sun
     const isWeekend = jsDow === 0 || jsDow === 6;
-    const isHoliday = holRows.length > 0;
-    const holidayName = holRows[0]?.holiname || '';
-
-    const clinicRows = await query(
-      'SELECT * FROM slot_clinic WHERE BINARY cln = ? LIMIT 1',
-      [cln]
-    );
-
-    const slots = await query(
-      'SELECT * FROM slot_setup WHERE BINARY cln = ? AND is_active = 1 ORDER BY start_time ASC, slot_no ASC',
-      [cln]
-    );
 
     const matchCodes = getOappMatchCodesForClinic(cln);
     const placeholders = matchCodes.map(() => '?').join(',');
     // Count Slot-managed appointments for Slot cards + normal (unslotted) appointments for overview (1 VN = 1 Slot)
-    const [oappRows, normalCountRows, labTimeRows] = await Promise.all([
+    const [holRows, clinicRows, slots, oappRows, normalCountRows, labTimeRows] = await Promise.all([
+      query(
+        `SELECT TRIM(holiname) AS holiname FROM holiday WHERE date = ? LIMIT 1`,
+        [date]
+      ),
+      query(
+        'SELECT * FROM slot_clinic WHERE BINARY cln = ? LIMIT 1',
+        [cln]
+      ),
+      query(
+        'SELECT * FROM slot_setup WHERE BINARY cln = ? AND is_active = 1 ORDER BY start_time ASC, slot_no ASC',
+        [cln]
+      ),
       query(
         `SELECT id, vn, hn, futime, slot_id, fuok
          FROM oapp
@@ -491,6 +558,8 @@ export default async function slotsRoutes(fastify) {
         [date]
       ),
     ]);
+    const isHoliday = holRows.length > 0;
+    const holidayName = holRows[0]?.holiname || '';
     const unslottedCount = Number(normalCountRows[0]?.cnt || 0);
 
     // Map 'HH:MM' -> distinct LAB patient count

@@ -5168,4 +5168,70 @@ export async function mountBookingWidget(container, options = {}) {
       elHn?.focus();
     }
   }
+
+  // Real-time cross-tab sync: immediately refresh calendar & slots when Admin updates slot_setup in another tab
+  let lastSlotSyncTs = 0;
+  try {
+    const rawSync = localStorage.getItem('hislot_slot_setup_updated');
+    if (rawSync) lastSlotSyncTs = Number(JSON.parse(rawSync)?.ts || 0);
+  } catch { /* ignore */ }
+
+  let syncDebounce = null;
+  const triggerSlotSetupRefresh = (payload) => {
+    if (!document.body.contains(root)) return;
+    const ts = Number(payload?.ts || 0);
+    if (ts && ts <= lastSlotSyncTs) return;
+    if (ts) lastSlotSyncTs = ts;
+    const changedCln = String(payload?.cln || 'ALL').trim();
+    const curCln = String(elCln.value || state.selectedCln || '').trim();
+    if (changedCln !== 'ALL' && curCln && changedCln !== curCln) return;
+    clearTimeout(syncDebounce);
+    syncDebounce = setTimeout(() => {
+      if (!document.body.contains(root)) return;
+      Promise.all([load12MonthCalendar(), loadAvailability()]).catch(() => {});
+    }, 120);
+  };
+
+  let syncChannel = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      syncChannel = new BroadcastChannel('hislot_sync');
+      syncChannel.onmessage = (ev) => {
+        if (!document.body.contains(root)) {
+          syncChannel?.close();
+          return;
+        }
+        if (ev.data?.type === 'SLOT_SETUP_UPDATED') {
+          triggerSlotSetupRefresh(ev.data);
+        }
+      };
+    }
+  } catch { /* ignore */ }
+
+  const onStorageSync = (ev) => {
+    if (!document.body.contains(root)) {
+      window.removeEventListener('storage', onStorageSync);
+      return;
+    }
+    if (ev.key === 'hislot_slot_setup_updated' && ev.newValue) {
+      try {
+        triggerSlotSetupRefresh(JSON.parse(ev.newValue));
+      } catch { /* ignore */ }
+    }
+  };
+  window.addEventListener('storage', onStorageSync);
+
+  const onVisibilitySync = () => {
+    if (!document.body.contains(root)) {
+      document.removeEventListener('visibilitychange', onVisibilitySync);
+      return;
+    }
+    if (document.visibilityState === 'visible') {
+      try {
+        const raw = localStorage.getItem('hislot_slot_setup_updated');
+        if (raw) triggerSlotSetupRefresh(JSON.parse(raw));
+      } catch { /* ignore */ }
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibilitySync);
 }

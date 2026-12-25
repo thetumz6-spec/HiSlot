@@ -106,6 +106,22 @@ async function boot() {
     });
   }
 
+  const closeWinBtn = document.getElementById('btn-close-window');
+  if (closeWinBtn) {
+    closeWinBtn.onclick = () => {
+      window.close();
+      try {
+        window.open('', '_self');
+        window.close();
+      } catch {}
+      setTimeout(() => {
+        if (!window.closed) {
+          showToast('เบราว์เซอร์ไม่อนุญาตให้ปิดแท็บนี้โดยอัตโนมัติ กรุณากด Ctrl+W หรือปุ่มปิดแท็บ', 'info', 3000);
+        }
+      }, 250);
+    };
+  }
+
   // Check authentication
   try {
     const me = await api('/api/auth/me');

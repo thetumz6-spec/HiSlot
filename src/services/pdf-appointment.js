@@ -157,6 +157,13 @@ function drawIdCardIcon(doc, x, y, w = 31, h = 21) {
   doc.restore();
 }
 
+function extractSlotStartTime(slotLabel, fallback = '') {
+  const raw = String(slotLabel || '').trim();
+  const m = raw.match(/(\d{1,2}[:.]\d{2})/);
+  if (m) return m[1].replace(':', '.');
+  return String(fallback || '').trim().replace(':', '.');
+}
+
 /**
  * Build chronologically sorted step-by-step items (LAB -> X-RAY -> PRCD -> Clinic)
  */
@@ -240,8 +247,9 @@ function buildChronologicalSteps(page) {
     } else if (noteTpl && desc && !desc.includes(noteTpl) && !noteTpl.includes(desc)) {
       fullDetail = `${noteTpl} — ${desc}`;
     }
-    const slotRangeNote = page.isSlot && page.slotLabel
-      ? ` (ช่วงเวลา ${page.slotLabel.replace(/\s*-\s*/g, ' - ')} น.)`
+    const slotStartOnly = page.isSlot ? extractSlotStartTime(page.slotLabel, tStr) : '';
+    const slotRangeNote = page.isSlot && slotStartOnly
+      ? ` (เวลา ${slotStartOnly} น.)`
       : '';
     steps.push({
       kind: 'CLINIC',
@@ -452,9 +460,10 @@ export async function generateAppointmentPdfBuffer({
     drawClockIcon(doc, 369, heroY + 54, 25);
 
     let heroTimeLabel = 'เวลานัดหมาย';
-    let heroTimeText = page.isSlot && page.slotLabel
-      ? `${page.slotLabel.replace(/\s*-\s*/g, ' - ')} น.`
-      : `${mainTimeStr} น.`;
+    const heroStartOnly = page.isSlot
+      ? (extractSlotStartTime(page.slotLabel, mainTimeStr) || String(mainTimeStr || '').replace(':', '.'))
+      : String(mainTimeStr || '').replace(':', '.');
+    let heroTimeText = `${heroStartOnly} น.`;
 
     if (firstStep && firstStep.kind === 'LAB' && firstStep.rawTime) {
       heroTimeLabel = 'เวลานัดหมายแรก (เจาะเลือด LAB)';

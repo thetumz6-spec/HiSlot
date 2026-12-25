@@ -12,6 +12,21 @@ const WEEKDAYS = [
 ];
 
 const PRESET_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '11:00'];
+const SLOT_SYNC_KEY = 'hislot_slot_setup_updated';
+
+function notifySlotSetupChanged(clnOrAll = 'ALL') {
+  const payload = { ts: Date.now(), cln: String(clnOrAll || 'ALL') };
+  try {
+    localStorage.setItem(SLOT_SYNC_KEY, JSON.stringify(payload));
+  } catch { /* ignore storage errors */ }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('hislot_sync');
+      bc.postMessage({ type: 'SLOT_SETUP_UPDATED', ...payload });
+      bc.close();
+    }
+  } catch { /* ignore BroadcastChannel errors */ }
+}
 
 function splitCsv(str) {
   return String(str || '')
@@ -215,6 +230,7 @@ export async function renderSlotSetupView(container) {
             else if (act === 'del') {
               if (!confirm(`ยืนยันลบ Slot "${d.slot_label}" ?`)) return;
               await api(`/api/slots/setup/${d.id}`, { method: 'DELETE' });
+              notifySlotSetupChanged(currentCln);
               showToast('ลบ Slot เรียบร้อย', 'success');
               loadSlots();
             }
@@ -503,6 +519,7 @@ export async function renderSlotSetupView(container) {
         } else {
           await api('/api/slots/setup', { method: 'POST', body });
         }
+        notifySlotSetupChanged(currentCln);
         showToast('บันทึกข้อมูล Slot เรียบร้อยแล้ว', 'success');
         close();
         loadSlots();
@@ -514,7 +531,9 @@ export async function renderSlotSetupView(container) {
 
   elCln.onchange = loadSlots;
   container.querySelector('#ss-btn-add').onclick = () => openSlotModal(null);
-  container.querySelector('#ss-btn-auto').onclick = async () => {
+  const btnAuto = container.querySelector('#ss-btn-auto');
+  btnAuto.onclick = async () => {
+    if (btnAuto.disabled) return;
     const applyAll = container.querySelector('#ss-apply-all').checked;
     const daysArr = WEEKDAYS.map(w => w.id).filter(id => autoActiveDays.has(id));
     const msg = applyAll
@@ -522,6 +541,9 @@ export async function renderSlotSetupView(container) {
       : `ยืนยันคำนวณและแทนที่ตาราง Slot ของคลินิก ${currentCln}?`;
     if (!confirm(msg)) return;
 
+    const origText = btnAuto.textContent;
+    btnAuto.disabled = true;
+    btnAuto.textContent = 'กำลังคำนวณและบันทึก...';
     try {
       const res = await api('/api/slots/auto-generate', {
         method: 'POST',
@@ -537,10 +559,14 @@ export async function renderSlotSetupView(container) {
           applyToAllClinics: applyAll,
         },
       });
+      notifySlotSetupChanged(applyAll ? 'ALL' : currentCln);
       showToast(`คำนวณ Slot สำเร็จ ${res.count} ช่วงเวลา (${res.clinicsUpdated} คลินิก)`, 'success');
       await loadSlots();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      btnAuto.disabled = false;
+      btnAuto.textContent = origText;
     }
   };
 
