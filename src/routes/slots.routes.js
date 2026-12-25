@@ -878,4 +878,106 @@ export default async function slotsRoutes(fastify) {
       }),
     };
   });
+
+  // Daily appointment count summary grouped by clinic (public for booking cockpit)
+  fastify.get('/api/slots/day-clinic-summary', async (request, reply) => {
+    const date = toYmd(request.query?.date) || getTodayYmd();
+    if (!date) {
+      return reply.code(400).send({ error: 'กรุณาระบุวันที่' });
+    }
+
+    const [groupedRows, totalRows, slotClinicRows, hisClnRows] = await Promise.all([
+      query(
+        `SELECT
+           CASE
+             WHEN TRIM(COALESCE(o.cln, '')) = '' OR TRIM(o.cln) = '0' THEN 'UNSPECIFIED'
+             WHEN LEFT(TRIM(o.cln), 1) = '7' THEN 'LAB'
+             WHEN LEFT(TRIM(o.cln), 1) = '8' OR LEFT(TRIM(o.cln), 2) = '08' THEN 'XRAY'
+             WHEN LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2' THEN 'PRCD'
+             WHEN LENGTH(TRIM(o.cln)) <= 4 AND LEFT(TRIM(o.cln), 1) = '4' THEN '40100'
+             WHEN LENGTH(TRIM(o.cln)) = 1 THEN CONCAT(TRIM(o.cln), '0100')
+             ELSE TRIM(o.cln)
+           END AS cln_key,
+           COUNT(*) AS row_count,
+           COUNT(DISTINCT o.hn) AS patient_count,
+           COUNT(DISTINCT CASE WHEN o.slot_id IS NOT NULL AND o.slot_id > 0 THEN o.hn END) AS slot_count,
+           COUNT(DISTINCT CASE WHEN o.slot_id IS NULL OR o.slot_id = 0 THEN o.hn END) AS normal_count
+         FROM oapp o
+         WHERE o.fudate = ?
+         GROUP BY cln_key`,
+        [date]
+      ),
+      query('SELECT COUNT(DISTINCT hn) AS total_patients, COUNT(*) AS total_rows FROM oapp WHERE fudate = ?', [date]),
+      query('SELECT TRIM(cln) AS cln, TRIM(oapp_cln_code) AS oapp_cln_code, TRIM(clinic_name) AS clinic_name, is_active FROM slot_clinic'),
+      query('SELECT TRIM(cln) AS cln, TRIM(dspname) AS dspname, TRIM(namecln) AS namecln FROM cln'),
+    ]);
+
+    const slotClinicMap = new Map();
+    for (const sc of slotClinicRows) {
+      if (sc.cln) slotClinicMap.set(sc.cln, sc);
+      if (sc.oapp_cln_code && sc.oapp_cln_code.length === 1) {
+        slotClinicMap.set(`${sc.oapp_cln_code}0100`, sc);
+      }
+    }
+    const hisClnMap = new Map();
+    for (const c of hisClnRows) {
+      if (c.cln) hisClnMap.set(c.cln, c.dspname || c.namecln || c.cln);
+    }
+
+    const clinics = groupedRows.map(r => {
+      const key = String(r.cln_key || '').trim();
+      let clinicName = key;
+      let itemType = 'CLINIC';
+      let isSlotClinic = false;
+      let canonicalCln = key;
+
+      if (key === 'LAB') {
+        clinicName = 'ชันสูตร (LAB)';
+        itemType = 'LAB';
+      } else if (key === 'XRAY') {
+        clinicName = 'X-RAY';
+        itemType = 'XRAY';
+      } else if (key === 'PRCD') {
+        clinicName = 'หัตถการ';
+        itemType = 'PRCD';
+      } else if (key === 'UNSPECIFIED') {
+        clinicName = 'ไม่ระบุคลินิก';
+        itemType = 'OTHER';
+      } else {
+        const sc = slotClinicMap.get(key);
+        if (sc) {
+          clinicName = sc.clinic_name || hisClnMap.get(key) || key;
+          isSlotClinic = Number(sc.is_active) === 1;
+          canonicalCln = sc.cln || key;
+        } else {
+          clinicName = hisClnMap.get(key) || key;
+        }
+      }
+
+      return {
+        clnKey: canonicalCln,
+        clinicName,
+        itemType,
+        isSlotClinic,
+        patientCount: Number(r.patient_count || 0),
+        rowCount: Number(r.row_count || 0),
+        slotCount: Number(r.slot_count || 0),
+        normalCount: Number(r.normal_count || 0),
+      };
+    });
+
+    clinics.sort((a, b) => a.clinicName.localeCompare(b.clinicName, 'th'));
+
+    const totalClinicPatients = clinics
+      .filter(c => c.itemType === 'CLINIC')
+      .reduce((acc, c) => acc + c.patientCount, 0);
+
+    return {
+      date,
+      totalPatients: Number(totalRows[0]?.total_patients || 0),
+      totalRows: Number(totalRows[0]?.total_rows || 0),
+      totalClinicPatients,
+      clinics,
+    };
+  });
 }

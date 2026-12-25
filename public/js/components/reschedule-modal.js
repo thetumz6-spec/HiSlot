@@ -62,13 +62,14 @@ export function openRescheduleOappModal({
       resolve({ rescheduled: false });
       return;
     }
-    if (!ap.isSlot || ap.itemType !== 'CLINIC') {
-      showToast('ย้ายนัดได้เฉพาะรายการนัดคลินิกที่เป็นระบบ Slot เท่านั้น', 'warning');
+    const isConvertingNormal = !ap.isSlot;
+    if (ap.itemType !== 'CLINIC' || String(ap.cln || '').trim() === '0') {
+      showToast('ย้ายนัดเป็นระบบ Slot ได้เฉพาะรายการนัดคลินิกเท่านั้น', 'warning');
       resolve({ rescheduled: false });
       return;
     }
 
-    const initialCln = ap.slotCln || slotClinics.find(c => c.cln === ap.cln || c.oapp_cln_code === ap.cln)?.cln || slotClinics[0]?.cln || '';
+    const initialCln = ap.slotCln || slotClinics.find(c => c.cln === ap.cln || c.oapp_cln_code === ap.cln)?.cln || (scopeCln || slotClinics[0]?.cln || '');
     const initialSiblings = (info.siblings || []).map(s => ({
       ...s,
       action: 'move', // 'move' | 'delete'
@@ -87,8 +88,28 @@ export function openRescheduleOappModal({
       addedLabs: [],
       labDropdownItems: [],
       labActiveIdx: 0,
+      targetDateAppts: [],
+      hasBlockingConflict: false,
+      blockingConflictMsg: '',
+      timeOverlaps: [],
+      otherClinics: [],
+      userEditedDesc: Boolean(String(ap.dscrptn || '').trim()),
       saving: false,
     };
+
+    const modalTitle = isConvertingNormal
+      ? 'ย้ายนัดปกติ → นัด Slot (และจัดการ LAB)'
+      : 'วางแผนย้ายนัดหมาย (Slot & LAB)';
+    const modalSub = isConvertingNormal
+      ? 'เปลี่ยนรายการนัดปกติเป็นระบบ Slot Time พร้อมตรวจสอบนัดซ้ำและจัดการย้ายหรือเพิ่มรายการ LAB'
+      : 'เลือกคลินิก วันที่ Slot ที่ว่าง และจัดการย้ายหรือเพิ่มรายการ LAB ได้ในหน้าเดียว';
+    const origTypeBadge = isConvertingNormal
+      ? '<span class="badge badge-warning" style="margin-right:0.35rem;">นัดปกติ</span>'
+      : '<span class="badge badge-success" style="margin-right:0.35rem;">นัด Slot</span>';
+    const origTimeLabel = ap.isSlot
+      ? ap.slotLabel
+      : (ap.futimeText && ap.futimeText !== '-' ? `เวลา ${ap.futimeText} น.` : 'ไม่ระบุเวลา');
+    const saveBtnLabel = isConvertingNormal ? 'ยืนยันย้ายเป็นนัด Slot' : 'ยืนยันย้ายนัด';
 
     const backdrop = document.createElement('div');
     backdrop.id = 'bw-reschedule-modal';
@@ -97,8 +118,8 @@ export function openRescheduleOappModal({
       <div class="modal-box rsm-modal-box">
         <div class="modal-header rsm-modal-header">
           <div>
-            <h3 class="card-title" style="margin:0; color:#0c4a6e;">วางแผนย้ายนัดหมาย (Slot &amp; LAB)</h3>
-            <div class="text-sm text-muted">เลือกคลินิก วันที่ Slot ที่ว่าง และจัดการย้ายหรือเพิ่มรายการ LAB ได้ในหน้าเดียว</div>
+            <h3 class="card-title" style="margin:0; color:#0c4a6e;">${modalTitle}</h3>
+            <div class="text-sm text-muted">${modalSub}</div>
           </div>
           <button type="button" class="btn btn-sm btn-outline" id="rsm-close" aria-label="ปิด">&times;</button>
         </div>
@@ -112,7 +133,7 @@ export function openRescheduleOappModal({
             </div>
             <div class="rsm-strip-item">
               <span class="rsm-strip-lbl">นัดเดิม</span>
-              <strong>${escapeHtml(ap.clinicName)} • ${escapeHtml(formatThaiDate(ap.fudate, true))} • <span class="font-mono">${escapeHtml(ap.slotLabel)}</span></strong>
+              <strong>${origTypeBadge}${escapeHtml(ap.clinicName)} • ${escapeHtml(formatThaiDate(ap.fudate, true))} • <span class="font-mono">${escapeHtml(origTimeLabel)}</span></strong>
             </div>
           </div>
 
@@ -200,7 +221,7 @@ export function openRescheduleOappModal({
             <span>พิมพ์ใบนัดใหม่หลังย้ายนัด</span>
           </label>
           <button type="button" class="btn btn-outline" id="rsm-cancel">ยกเลิก (Esc)</button>
-          <button type="button" class="btn btn-primary" id="rsm-save">ยืนยันย้ายนัด</button>
+          <button type="button" class="btn btn-primary" id="rsm-save">${saveBtnLabel}</button>
         </div>
       </div>
     `;
@@ -220,6 +241,11 @@ export function openRescheduleOappModal({
     const elAddedList = backdrop.querySelector('#rsm-added-labs-list');
     const elSave = backdrop.querySelector('#rsm-save');
     const elChkPrint = backdrop.querySelector('#rsm-chk-print');
+    if (elDesc) {
+      elDesc.addEventListener('input', () => {
+        local.userEditedDesc = Boolean(elDesc.value.trim());
+      });
+    }
     if (elChkPrint) {
       elChkPrint.onchange = () => {
         savePrintAfterPref(elChkPrint.checked);
@@ -318,6 +344,7 @@ export function openRescheduleOappModal({
         btn.onclick = () => {
           local.addedLabs.splice(Number(btn.dataset.rmAdded), 1);
           renderAddedLabs();
+          renderTargetConflictBanner();
         };
       });
     }
@@ -338,6 +365,7 @@ export function openRescheduleOappModal({
       elLabSearch.value = '';
       elLabResults.classList.add('hidden');
       renderAddedLabs();
+      renderTargetConflictBanner();
       elLabSearch.focus();
     }
 
@@ -373,12 +401,23 @@ export function openRescheduleOappModal({
       return null;
     }
 
+    function syncSaveButtonState() {
+      if (local.saving) return;
+      elSave.disabled = !local.isWorkday || !local.selectedSlotId || local.hasBlockingConflict;
+    }
+
     function renderTargetConflictBanner() {
       if (!elConflict) return;
       const appts = local.targetDateAppts || [];
+      local.hasBlockingConflict = false;
+      local.blockingConflictMsg = '';
+      local.timeOverlaps = [];
+      local.otherClinics = [];
+
       if (!appts.length) {
         elConflict.classList.add('hidden');
         elConflict.innerHTML = '';
+        syncSaveButtonState();
         return;
       }
 
@@ -391,6 +430,7 @@ export function openRescheduleOappModal({
 
       const sameClinic = appts.filter(a => a.itemType === 'CLINIC' && isSameClinic(a));
       const otherClinics = appts.filter(a => a.itemType === 'CLINIC' && !isSameClinic(a) && String(a.cln || '').trim() !== '0');
+      local.otherClinics = otherClinics;
 
       let timeOverlaps = [];
       if (local.selectedSlot && otherClinics.length) {
@@ -403,14 +443,16 @@ export function openRescheduleOappModal({
           });
         }
       }
+      local.timeOverlaps = timeOverlaps;
 
       // Check moving sibling LAB/X-RAY duplicates at destination date (when moving to another date)
       const movingSibIds = new Set(local.siblings.filter(s => s.action === 'move').map(s => Number(s.id)));
+      const deletedSibIds = new Set(local.siblings.filter(s => s.action === 'delete').map(s => Number(s.id)));
       const dupSibNames = [];
       if (local.date !== ap.fudate) {
         const existingOrderMap = new Map(
           appts
-            .filter(a => !movingSibIds.has(Number(a.id)) && a.cln && a.cln !== '0')
+            .filter(a => !movingSibIds.has(Number(a.id)) && !deletedSibIds.has(Number(a.id)) && a.cln && a.cln !== '0')
             .map(a => [String(a.cln).trim(), a.dscrptn || a.cln])
         );
         for (const s of local.siblings) {
@@ -422,13 +464,39 @@ export function openRescheduleOappModal({
         }
       }
 
+      // Check newly added LAB items against existing appointments at destination date
+      const dupAddedLabNames = [];
+      if (local.addedLabs.length > 0) {
+        const existingLabMap = new Map(
+          appts
+            .filter(a => !deletedSibIds.has(Number(a.id)) && a.cln && a.cln !== '0')
+            .map(a => [String(a.cln).trim(), a.dscrptn || a.cln])
+        );
+        for (const it of local.addedLabs) {
+          const lc = String(it.oappCln || `7${it.code}`).trim();
+          if (existingLabMap.has(lc)) {
+            dupAddedLabNames.push(it.name || existingLabMap.get(lc));
+          }
+        }
+      }
+
       const parts = [];
       if (sameClinic.length > 0) {
-        const times = sameClinic.map(a => a.slotLabel || a.futimeText || 'ไม่ระบุเวลา').join(', ');
-        parts.push(`<div><strong>ห้ามย้ายซ้ำคลินิกเดิม!</strong> ผู้ป่วยมีนัดคลินิกนี้ในวันที่ ${escapeHtml(formatThaiDate(local.date))} (${escapeHtml(times)}) อยู่แล้ว</div>`);
+        const times = sameClinic.map(a => `${a.slotId > 0 ? 'Slot ' : 'นัดปกติ '}${a.slotLabel || a.futimeText || 'ไม่ระบุเวลา'}`).join(', ');
+        const msg = `ผู้ป่วยมีนัดคลินิกนี้ในวันที่ ${formatThaiDate(local.date)} (${times}) อยู่แล้ว`;
+        local.hasBlockingConflict = true;
+        local.blockingConflictMsg = `ห้ามย้ายซ้ำคลินิกเดิม! ${msg}`;
+        parts.push(`<div><strong>ห้ามย้ายซ้ำคลินิกเดิม!</strong> ${escapeHtml(msg)}</div>`);
       }
       if (dupSibNames.length > 0) {
+        local.hasBlockingConflict = true;
+        if (!local.blockingConflictMsg) local.blockingConflictMsg = `รายการร่วมซ้ำในวันปลายทาง: ${dupSibNames.join(', ')}`;
         parts.push(`<div><strong>รายการร่วมซ้ำในวันปลายทาง:</strong> ${escapeHtml(dupSibNames.join(', '))} (กรุณาเอาติ๊กเลือกออกก่อนย้าย)</div>`);
+      }
+      if (dupAddedLabNames.length > 0) {
+        local.hasBlockingConflict = true;
+        if (!local.blockingConflictMsg) local.blockingConflictMsg = `รายการ LAB ที่เพิ่มใหม่ซ้ำในวันปลายทาง: ${dupAddedLabNames.join(', ')}`;
+        parts.push(`<div><strong>รายการ LAB ที่เพิ่มใหม่ซ้ำในวันปลายทาง:</strong> ${escapeHtml(dupAddedLabNames.join(', '))} (กรุณาลบรายการที่ซ้ำออกก่อน)</div>`);
       }
       if (timeOverlaps.length > 0) {
         const ovList = timeOverlaps.map(a => `${a.clinicName || a.cln} (${a.futimeText || '-'})`).join(', ');
@@ -441,12 +509,14 @@ export function openRescheduleOappModal({
       if (!parts.length) {
         elConflict.classList.add('hidden');
         elConflict.innerHTML = '';
+        syncSaveButtonState();
         return;
       }
 
-      const hasDanger = sameClinic.length > 0 || dupSibNames.length > 0 || timeOverlaps.length > 0;
+      const hasDanger = local.hasBlockingConflict || timeOverlaps.length > 0;
       elConflict.className = `alert ${hasDanger ? 'alert-danger' : 'alert-warning'}`;
       elConflict.innerHTML = `<div style="display:flex; flex-direction:column; gap:0.2rem;">${parts.join('')}</div>`;
+      syncSaveButtonState();
     }
 
     async function loadSlotsForTarget() {
@@ -484,11 +554,14 @@ export function openRescheduleOappModal({
         const picked = stillExists || visibleSlots.find(s => s.status !== 'full') || visibleSlots[0];
         local.selectedSlotId = picked ? picked.id : null;
         local.selectedSlot = picked || null;
-        elSave.disabled = !local.isWorkday || !local.selectedSlotId;
+        if (isConvertingNormal && !local.userEditedDesc && picked?.note_template) {
+          elDesc.value = picked.note_template;
+        }
         renderSlots();
         renderLabTimePills();
         renderSiblings();
         renderTargetConflictBanner();
+        syncSaveButtonState();
       } catch (err) {
         elSlotGrid.innerHTML = `<div class="alert alert-danger" style="margin:0;">${escapeHtml(err.message)}</div>`;
         elSave.disabled = true;
@@ -516,11 +589,14 @@ export function openRescheduleOappModal({
           if (!found) return;
           local.selectedSlotId = found.id;
           local.selectedSlot = found;
-          elSave.disabled = !local.isWorkday;
+          if (isConvertingNormal && !local.userEditedDesc && found.note_template) {
+            elDesc.value = found.note_template;
+          }
           renderSlots();
           renderLabTimePills();
           renderSiblings();
           renderTargetConflictBanner();
+          syncSaveButtonState();
         };
       });
     }
@@ -613,6 +689,16 @@ export function openRescheduleOappModal({
         showToast('กรุณาเลือกช่วงเวลา Slot', 'warning');
         return;
       }
+      if (local.hasBlockingConflict) {
+        showToast(local.blockingConflictMsg || 'พบรายการนัดซ้ำในวันปลายทาง ไม่สามารถย้ายนัดได้', 'error');
+        return;
+      }
+      if (local.timeOverlaps?.length > 0) {
+        const ovList = local.timeOverlaps.map(a => `${a.clinicName || a.cln} (${a.futimeText || '-'})`).join(', ');
+        if (!confirm(`⚠ เวลาชนกับนัดคลินิกอื่น (${ovList}) ในวันที่ ${formatThaiDate(local.date)} ยืนยันดำเนินการต่อหรือไม่?`)) {
+          return;
+        }
+      }
       if (local.selectedSlot?.status === 'full') {
         if (!confirm(`Slot ${local.selectedSlot.slot_label} เต็มโควต้าแล้ว (${local.selectedSlot.booked}/${local.selectedSlot.max_quota}) ยืนยันย้ายนัดเกินโควต้าหรือไม่?`)) {
           return;
@@ -643,7 +729,7 @@ export function openRescheduleOappModal({
             actorDct,
           },
         });
-        showToast('ย้ายนัดหมายเรียบร้อยแล้ว', 'success');
+        showToast(isConvertingNormal ? 'ย้ายนัดปกติเป็นนัด Slot เรียบร้อยแล้ว' : 'ย้ายนัดหมายเรียบร้อยแล้ว', 'success');
         cleanup({
           rescheduled: true,
           id: res.id || Number(oappId),
@@ -654,8 +740,8 @@ export function openRescheduleOappModal({
       } catch (err) {
         showToast(err.message || 'ย้ายนัดไม่สำเร็จ', 'error');
         local.saving = false;
-        elSave.disabled = false;
-        elSave.textContent = 'ยืนยันย้ายนัด';
+        elSave.textContent = saveBtnLabel;
+        syncSaveButtonState();
       }
     };
 

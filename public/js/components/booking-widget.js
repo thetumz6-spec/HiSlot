@@ -407,9 +407,12 @@ export async function mountBookingWidget(container, options = {}) {
               </div>
             </div>
 
-            <!-- Tabbed Dual-Table Card (Day Patients | Patient All Appointments) -->
+            <!-- Tabbed Multi-Table Card (Day Patients | Day Clinic Summary | Patient All Appointments) -->
             <div class="card cockpit-tables-card" id="bw-upcoming-card">
               <div class="cockpit-tab-bar">
+                <button type="button" class="cockpit-tab-btn" id="bw-tab-day-clinics" data-ctab="clinics">
+                  <span id="bw-day-clinics-title">สรุปนัดรายคลินิก (0)</span>
+                </button>
                 <button type="button" class="cockpit-tab-btn" id="bw-tab-day-pts" data-ctab="day">
                   <span id="bw-day-pts-title">รายชื่อคนไข้วันนี้ (0 ราย)</span>
                 </button>
@@ -446,7 +449,21 @@ export async function mountBookingWidget(container, options = {}) {
                 <div id="bw-day-pts-body" class="cockpit-table-scroll"></div>
               </div>
 
-              <!-- Panel 2: Patient's All Appointments -->
+              <!-- Panel 2: Daily Clinic Appointment Summary -->
+              <div id="bw-panel-day-clinics" class="cockpit-tab-panel hidden">
+                <div class="cockpit-panel-toolbar">
+                  <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+                    <span id="bw-day-clinics-date-label" style="font-weight:700; color:#0f172a; font-size:0.84rem;">วันที่ -</span>
+                    <span id="bw-day-clinics-badges" class="flex items-center gap-1"></span>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <input id="bw-day-clinics-filter" class="form-control" style="width:150px; padding:0.2rem 0.45rem; font-size:0.78rem;" placeholder="กรองชื่อคลินิก..." data-enter-ignore="1">
+                  </div>
+                </div>
+                <div id="bw-day-clinics-body" class="cockpit-table-scroll"></div>
+              </div>
+
+              <!-- Panel 3: Patient's All Appointments -->
               <div id="bw-panel-upcoming" class="cockpit-tab-panel">
                 <div class="cockpit-panel-toolbar">
                   <div class="upcoming-filter-bar">
@@ -2585,9 +2602,10 @@ export async function mountBookingWidget(container, options = {}) {
     grid.innerHTML = '<div class="text-muted">กำลังตรวจสอบตาราง Slot และรายชื่อคนไข้วันนี้...</div>';
 
     try {
-      const [rawData, dayPtsRes] = await Promise.all([
+      const [rawData, dayPtsRes, dayClinicsRes] = await Promise.all([
         api(`/api/slots/availability?cln=${encodeURIComponent(cln)}&date=${encodeURIComponent(date)}`),
         api(`/api/slots/day-patients?cln=${encodeURIComponent(cln)}&date=${encodeURIComponent(date)}`),
+        api(`/api/slots/day-clinic-summary?date=${encodeURIComponent(date)}`).catch(() => ({ date, totalPatients: 0, totalRows: 0, totalClinicPatients: 0, clinics: [] })),
       ]);
 
       let data = rawData;
@@ -2600,6 +2618,8 @@ export async function mountBookingWidget(container, options = {}) {
 
       state.availability = data;
       state.dayPatients = patients;
+      state.dayClinicSummary = dayClinicsRes;
+      renderDayClinicSummary();
 
       const holAlert = root.querySelector('#bw-holiday-alert');
       const saveBtn = root.querySelector('#bw-btn-save-print');
@@ -4272,13 +4292,129 @@ export async function mountBookingWidget(container, options = {}) {
   }
 
   // Cockpit Center Tab Switcher (Day Patients vs Patient All Appointments)
+  function renderDayClinicSummary() {
+    const summary = state.dayClinicSummary || { date: elDate.value, totalPatients: 0, totalRows: 0, totalClinicPatients: 0, clinics: [] };
+    const titleEl = root.querySelector('#bw-day-clinics-title');
+    const dateLbl = root.querySelector('#bw-day-clinics-date-label');
+    const badgesEl = root.querySelector('#bw-day-clinics-badges');
+    const bodyEl = root.querySelector('#bw-day-clinics-body');
+    const filterEl = root.querySelector('#bw-day-clinics-filter');
+
+    const rows = Array.isArray(summary.clinics) ? summary.clinics : [];
+    const totalPatients = Number(summary.totalPatients || 0);
+    const totalClinicPts = Number(summary.totalClinicPatients || 0);
+    const dateStr = summary.date || elDate.value || '';
+
+    if (titleEl) {
+      titleEl.textContent = `สรุปนัดรายคลินิก (${rows.length} คลินิก • ${totalPatients} คน)`;
+    }
+    if (dateLbl) {
+      dateLbl.textContent = dateStr ? `วันที่ ${formatThaiDate(dateStr, true)}` : 'วันที่ -';
+    }
+    if (badgesEl) {
+      badgesEl.innerHTML = `
+        <span class="badge badge-primary" title="จำนวนผู้ป่วยทั้งหมดที่มีนัดในวันนี้ (ไม่ซ้ำ HN)">ผู้ป่วยรวม ${totalPatients.toLocaleString()} คน</span>
+        <span class="badge badge-success" title="ผลรวมนัดคลินิกตรวจทั้งหมดในวันนี้">นัดคลินิก ${totalClinicPts.toLocaleString()} ราย</span>
+      `;
+    }
+    if (!bodyEl) return;
+
+    const q = String(filterEl?.value || '').trim().toLowerCase();
+    const filtered = q
+      ? rows.filter(r =>
+          String(r.clinicName || '').toLowerCase().includes(q) ||
+          String(r.clnKey || '').toLowerCase().includes(q)
+        )
+      : rows;
+
+    if (!filtered.length) {
+      bodyEl.innerHTML = `<div class="text-muted text-sm" style="padding:1rem; text-align:center;">${q ? 'ไม่พบคลินิกที่ตรงกับคำค้นหา' : 'ยังไม่มีรายการนัดในวันที่เลือก'}</div>`;
+      return;
+    }
+
+    const curCln = String(elCln.value || '').trim();
+    const sumSlot = filtered.reduce((acc, r) => acc + Number(r.slotCount || 0), 0);
+    const sumNormal = filtered.reduce((acc, r) => acc + Number(r.normalCount || 0), 0);
+    const sumRows = filtered.reduce((acc, r) => acc + Number(r.rowCount || 0), 0);
+
+    bodyEl.innerHTML = `
+      <table class="day-patients-table">
+        <thead>
+          <tr>
+            <th>คลินิก</th>
+            <th class="col-fit" style="text-align:right;">Slot</th>
+            <th class="col-fit" style="text-align:right;">ปกติ</th>
+            <th class="col-fit" style="text-align:right;">จำนวน</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filtered.map(r => {
+            const isCurrent = Boolean(curCln && r.clnKey === curCln);
+            const canSwitch = !lockCln && r.isSlotClinic && !isCurrent;
+            const rowStyle = isCurrent
+              ? 'background:#eff6ff; font-weight:700;'
+              : (canSwitch ? 'cursor:pointer;' : '');
+            const typeBadge = r.itemType === 'LAB'
+              ? '<span class="badge badge-warning" style="font-size:0.68rem;">LAB</span>'
+              : r.itemType === 'XRAY'
+                ? '<span class="badge badge-indigo" style="font-size:0.68rem;">X-RAY</span>'
+                : r.itemType === 'PRCD'
+                  ? '<span class="badge badge-violet" style="font-size:0.68rem;">หัตถการ</span>'
+                  : (isCurrent ? '<span class="badge badge-primary" style="font-size:0.68rem;">คลินิกนี้</span>' : '');
+            const countDisplay = (r.itemType === 'LAB' || r.itemType === 'XRAY' || r.itemType === 'PRCD') && r.rowCount > r.patientCount
+              ? `<strong>${r.rowCount.toLocaleString()}</strong> <span class="text-muted text-sm">(${r.patientCount} คน)</span>`
+              : `<strong>${r.patientCount.toLocaleString()}</strong>`;
+            return `
+              <tr style="${rowStyle}" ${canSwitch ? `data-sum-switch-cln="${escapeHtml(r.clnKey)}" title="คลิกเพื่อสลับไปดูคลินิก ${escapeHtml(r.clinicName)}"` : ''}>
+                <td>
+                  <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">
+                    <span>${escapeHtml(r.clinicName)}</span>
+                    ${r.itemType === 'CLINIC' ? `<span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(r.clnKey)})</span>` : ''}
+                    ${typeBadge}
+                  </div>
+                </td>
+                <td class="col-fit font-mono" style="text-align:right; color:#15803d;">${r.slotCount > 0 ? r.slotCount.toLocaleString() : '-'}</td>
+                <td class="col-fit font-mono" style="text-align:right; color:#64748b;">${r.normalCount > 0 ? r.normalCount.toLocaleString() : '-'}</td>
+                <td class="col-fit font-mono" style="text-align:right; color:#0f172a;">${countDisplay}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+        <tfoot>
+          <tr style="background:#f8fafc; font-weight:700; border-top:2px solid #cbd5e1;">
+            <td>รวมทั้งหมด (${filtered.length} รายการคลินิก)</td>
+            <td class="col-fit font-mono" style="text-align:right; color:#15803d;">${sumSlot.toLocaleString()}</td>
+            <td class="col-fit font-mono" style="text-align:right; color:#475569;">${sumNormal.toLocaleString()}</td>
+            <td class="col-fit font-mono" style="text-align:right; color:#0c4a6e;">${sumRows.toLocaleString()}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+
+    bodyEl.querySelectorAll('[data-sum-switch-cln]').forEach(tr => {
+      tr.onclick = () => {
+        const targetCln = String(tr.dataset.sumSwitchCln || '').trim();
+        if (targetCln && !lockCln) {
+          selectClinic(targetCln, { reload: true, persist: true });
+        }
+      };
+    });
+  }
+
   function switchCenterTab(tab) {
     const isDay = tab === 'day';
+    const isClinics = tab === 'clinics';
+    const isUpcoming = !isDay && !isClinics;
     root.querySelector('#bw-tab-day-pts')?.classList.toggle('active', isDay);
-    root.querySelector('#bw-tab-upcoming')?.classList.toggle('active', !isDay);
+    root.querySelector('#bw-tab-day-clinics')?.classList.toggle('active', isClinics);
+    root.querySelector('#bw-tab-upcoming')?.classList.toggle('active', isUpcoming);
     root.querySelector('#bw-panel-day-pts')?.classList.toggle('hidden', !isDay);
-    root.querySelector('#bw-panel-upcoming')?.classList.toggle('hidden', isDay);
-    if (!isDay && state.upcomingTable) {
+    root.querySelector('#bw-panel-day-clinics')?.classList.toggle('hidden', !isClinics);
+    root.querySelector('#bw-panel-upcoming')?.classList.toggle('hidden', !isUpcoming);
+    if (isClinics) {
+      renderDayClinicSummary();
+    }
+    if (isUpcoming && state.upcomingTable) {
       setTimeout(() => {
         state.upcomingTable?.setSort('fudate', state.upcomingTimeRange === 'past3m' ? 'desc' : 'asc');
         state.upcomingTable?.redraw(true);
@@ -4286,7 +4422,9 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
   root.querySelector('#bw-tab-day-pts')?.addEventListener('click', () => switchCenterTab('day'));
+  root.querySelector('#bw-tab-day-clinics')?.addEventListener('click', () => switchCenterTab('clinics'));
   root.querySelector('#bw-tab-upcoming')?.addEventListener('click', () => switchCenterTab('upcoming'));
+  root.querySelector('#bw-day-clinics-filter')?.addEventListener('input', () => renderDayClinicSummary());
 
   // Events
   const elToggleMockDay = root.querySelector('#bw-toggle-mock-day');

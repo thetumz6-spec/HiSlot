@@ -3241,15 +3241,56 @@ body.cockpit-page {
   background: rgba(255, 255, 255, 0.88);
 }
 .cockpit-tab-btn.active {
+  color: #ffffff;
+  background: #0284c7;
+  border-color: #0284c7;
+  border-bottom-color: #0369a1;
+  box-shadow: 0 -1px 5px rgba(15, 23, 42, 0.12);
+}
+#bw-tab-day-pts {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+#bw-tab-day-pts:hover {
+  background: #bae6fd;
   color: #0c4a6e;
-  background: #ffffff;
+}
+#bw-tab-day-pts.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+  border-bottom-color: #075985;
+}
+#bw-tab-upcoming {
+  background: #ede9fe;
+  color: #4338ca;
   border-color: #c7d2fe;
-  border-bottom-color: #0284c7;
-  box-shadow: 0 -1px 4px rgba(15, 23, 42, 0.05);
+}
+#bw-tab-upcoming:hover {
+  background: #ddd6fe;
+  color: #312e81;
 }
 #bw-tab-upcoming.active {
-  color: #3730a3;
-  border-bottom-color: #4f46e5;
+  background: #4f46e5;
+  color: #ffffff;
+  border-color: #4f46e5;
+  border-bottom-color: #312e81;
+}
+#bw-tab-day-clinics {
+  background: #dce7f7;
+  color: #0f2544;
+  border-color: #93b4dc;
+}
+#bw-tab-day-clinics:hover {
+  background: #c7daf5;
+  color: #0a192f;
+}
+#bw-tab-day-clinics.active {
+  background: linear-gradient(180deg, #0f2544 0%, #16335b 100%);
+  color: #ffffff;
+  border-color: #1e3a5f;
+  border-bottom-color: #0ea5e9;
 }
 .cockpit-tab-panel {
   flex: 1;
