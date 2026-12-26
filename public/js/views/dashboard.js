@@ -3,7 +3,6 @@ import { openA5PrintModal } from '../components/a5-print.js';
 import { openDeleteOappModal } from '../components/delete-oapp-modal.js';
 import { getSavedClinic, saveSelectedClinic, openRequireClinicModal } from '../components/clinic-picker-modal.js';
 import { attachThaiDatePickers } from '../components/thai-datepicker.js';
-import { openExecutiveReportModal } from '../components/executive-report-modal.js';
 
 export async function renderDashboardView(container, appCtx) {
   let table = null;
@@ -16,76 +15,70 @@ export async function renderDashboardView(container, appCtx) {
   };
 
   container.innerHTML = `
-    <div id="dash-root">
-      <!-- Filter & Workday Strip Card -->
-      <div class="card">
-        <div class="card-body" style="padding:0.9rem 1.1rem;">
-          <div class="flex justify-between items-center gap-3" style="flex-wrap:wrap;">
-            <div class="flex items-center gap-2" style="flex-wrap:wrap;">
-              <label class="form-label" style="margin:0;">วันที่นัด:</label>
-              <input id="dash-date" type="text" data-thai-date class="form-control" style="width:155px;">
-              <select id="dash-cln" class="form-select" style="width:240px;"></select>
-              <select id="dash-mode" class="form-select" style="width:260px;">
+    <div id="dash-root" class="dash-cockpit">
+      <!-- Compact Top Control, KPIs & Workday Strip -->
+      <div class="card dash-top-card">
+        <div class="card-body dash-top-body">
+          <div class="dash-toolbar-row">
+            <div class="dash-toolbar-left">
+              <label class="form-label" style="margin:0; white-space:nowrap;">วันที่นัด:</label>
+              <input id="dash-date" type="text" data-thai-date class="form-control form-control-sm" style="width:138px;">
+              <select id="dash-cln" class="form-select form-select-sm" style="width:210px;"></select>
+              <select id="dash-mode" class="form-select form-select-sm" style="width:225px;">
                 <option value="slot_only">เฉพาะนัด Slot ต่อเนื่อง (ยังไม่มา: fuok=0)</option>
                 <option value="all">แสดงนัด Slot ทั้งหมด (รวมมาตามนัด)</option>
               </select>
-              <button id="dash-refresh" class="btn btn-primary">รีเฟรช</button>
+              <button id="dash-refresh" class="btn btn-primary btn-sm">รีเฟรช</button>
             </div>
-            <div class="flex items-center gap-2">
-              <button id="dash-exec-report" class="btn btn-primary btn-sm">รายงานนัดทั้งหมด</button>
-              <button id="dash-export" class="btn btn-outline btn-sm">ส่งออก CSV</button>
+            <div class="dash-toolbar-right">
+              <div class="dash-kpi-strip" id="dash-kpis"></div>
               <button id="dash-new-book" class="btn btn-success btn-sm">+ สร้างนัดใหม่ (Slot)</button>
             </div>
           </div>
 
-          <div class="mt-2">
-            <div class="tag-toggle-group" id="dash-clinic-pills"></div>
-          </div>
-
-          <div class="mt-2">
-            <div class="text-sm text-muted mb-2">วันทำการถัดไป (ตัดเสาร์-อาทิตย์ และวันหยุดจาก <code>hi.holiday</code> อัตโนมัติ):</div>
+          <div class="dash-workdays-row">
             <div id="dash-workdays" class="workday-strip"></div>
           </div>
         </div>
       </div>
 
-      <div id="dash-holiday-banner" class="alert alert-warning hidden"></div>
+      <div id="dash-holiday-banner" class="alert alert-warning dash-holiday-compact hidden"></div>
 
-      <!-- KPI Cards -->
-      <div class="grid grid-4 mb-3" id="dash-kpis"></div>
-
-      <!-- Clinic / Slot Utilization Matrix -->
-      <div class="card">
-        <div class="card-header" style="flex-wrap:wrap; gap:0.5rem;">
-          <div class="flex items-center gap-3" style="flex-wrap:wrap;">
-            <h3 class="card-title" id="dash-matrix-title">สถานะ Slot รายช่วงเวลา</h3>
-            ${renderSlotLegendHtml()}
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="text-sm text-muted" id="dash-matrix-hint">คลิกการ์ด Slot เพื่อกรองรายชื่อผู้ป่วยด้านล่าง</span>
-            <button id="dash-show-all-slots" class="btn btn-sm btn-primary hidden">แสดงนัดทั้งหมด</button>
-          </div>
-        </div>
-        <div class="card-body">
-          <div id="dash-clinic-grid" class="slot-grid"></div>
-        </div>
-      </div>
-
-      <!-- Tabulator Patient Appointment List -->
-      <div class="card">
-        <div class="card-header">
-          <div class="flex items-center gap-3" style="flex-wrap:wrap;">
-            <h3 class="card-title">รายชื่อผู้ป่วยนัดระบบ Slot (<span id="dash-table-count">0</span> ราย)</h3>
-            <div class="cal12-legend" style="margin:0; padding:0; border:0;">
-              <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>มาตามนัด</span>
-              <span class="cal12-legend-item"><i class="cal12-dot" style="background:#dcfce7; border:1px solid #16a34a;"></i>นัด Slot</span>
-              <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fce7f3; border:1px solid #db2777;"></i>ไม่มาตามนัด</span>
+      <!-- Single-Screen Split Workspace: Left = Slot Matrix, Right = Patient List -->
+      <div class="dash-split-body">
+        <!-- Left Pane: Clinic / Slot Utilization Matrix -->
+        <div class="card dash-pane dash-slot-pane">
+          <div class="card-header dash-pane-header">
+            <div class="dash-pane-title-row">
+              <h3 class="card-title" id="dash-matrix-title">สถานะ Slot รายช่วงเวลา</h3>
+              <button id="dash-show-all-slots" class="btn btn-sm btn-primary hidden">แสดงนัดทั้งหมด</button>
+            </div>
+            <div class="dash-pane-sub-row">
+              ${renderSlotLegendHtml()}
+              <span class="text-xs text-muted" id="dash-matrix-hint">คลิกการ์ด Slot เพื่อกรองรายชื่อ</span>
             </div>
           </div>
-          <input id="dash-search" class="form-control" style="width:280px;" placeholder="ค้นหา HN, ชื่อ-สกุล, แพทย์, หมายเหตุ...">
+          <div class="card-body dash-slot-scroll">
+            <div id="dash-clinic-grid" class="dash-slot-list"></div>
+          </div>
         </div>
-        <div class="card-body">
-          <div id="dash-table"></div>
+
+        <!-- Right Pane: Tabulator Patient Appointment List -->
+        <div class="card dash-pane dash-table-pane">
+          <div class="card-header dash-table-header">
+            <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+              <h3 class="card-title">รายชื่อผู้ป่วยนัดระบบ Slot (<span id="dash-table-count">0</span> ราย)</h3>
+              <div class="cal12-legend" style="margin:0; padding:0; border:0;">
+                <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>มาตามนัด</span>
+                <span class="cal12-legend-item"><i class="cal12-dot" style="background:#dcfce7; border:1px solid #16a34a;"></i>นัด Slot</span>
+                <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fce7f3; border:1px solid #db2777;"></i>ไม่มาตามนัด</span>
+              </div>
+            </div>
+            <input id="dash-search" class="form-control form-control-sm" style="width:240px;" placeholder="ค้นหา HN, ชื่อ-สกุล, แพทย์, หมายเหตุ...">
+          </div>
+          <div class="card-body dash-table-body">
+            <div id="dash-table"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -102,7 +95,7 @@ export async function renderDashboardView(container, appCtx) {
     const allRows = state.lastData.appointments || [];
     let filtered = allRows;
     if (state.filterSlotId !== null) {
-      filtered = allRows.filter(a => Number(a.slot_id) === Number(state.filterSlotId));
+      filtered = allRows.filter(a => Number(a.matchedSlotId ?? a.slot_id) === Number(state.filterSlotId));
     }
     container.querySelector('#dash-table-count').textContent = filtered.length.toLocaleString();
     renderTable(filtered);
@@ -120,39 +113,29 @@ export async function renderDashboardView(container, appCtx) {
       state.date = data.date;
       elDate.value = data.date;
 
-      // Populate clinic select & quick tag pills
+      // Populate clinic select
       const curVal = state.cln;
       elCln.innerHTML =
         data.clinics.map(c => `<option value="${escapeHtml(c.cln)}">${escapeHtml(c.cln)} - ${escapeHtml(c.clinic_name)}</option>`).join('') +
         `<option value="ALL">ทุกคลินิกในระบบ Slot (${data.clinics.length} คลินิก)</option>`;
       elCln.value = curVal;
 
-      const pillsWrap = container.querySelector('#dash-clinic-pills');
-      pillsWrap.innerHTML =
-        data.clinics.map(c => `
-          <button type="button" class="tag-toggle ${state.cln === c.cln ? 'active' : ''}" data-pill-cln="${escapeHtml(c.cln)}">
-            ${escapeHtml(c.clinic_name)}
-          </button>
-        `).join('') +
-        `<button type="button" class="tag-toggle ${state.cln === 'ALL' ? 'active' : ''}" data-pill-cln="ALL">ทุกคลินิก</button>`;
-
-      pillsWrap.querySelectorAll('[data-pill-cln]').forEach(btn => {
-        btn.onclick = () => {
-          state.cln = btn.dataset.pillCln;
-          state.filterSlotId = null;
-          saveSelectedClinic(state.cln, { syncDash: true });
-          loadDashboard();
-        };
-      });
-
       // Workday strip (non-holiday)
       const wdWrap = container.querySelector('#dash-workdays');
-      wdWrap.innerHTML = (data.upcomingWorkdays || []).map(w => `
-        <div class="workday-pill ${w.date === data.date ? 'active' : ''}" data-wd="${w.date}">
+      wdWrap.innerHTML = (data.upcomingWorkdays || []).map(w => {
+        const normalCnt = Number(w.normalCount || 0);
+        const slotCnt = Number(w.slotCount || 0);
+        return `
+        <div class="workday-pill ${w.date === data.date ? 'active' : ''}" data-wd="${w.date}" title="คิวปกติ ${normalCnt.toLocaleString()} / คิว Slot ${slotCnt.toLocaleString()}">
           <div class="wd-dow">${getDayShort(w.date)}</div>
           <div class="wd-date">${formatThaiDate(w.date).replace(/ \d{4}$/, '')}</div>
+          <div class="wd-counts">
+            <span class="wd-cnt-normal">ปกติ <strong class="wd-num">${normalCnt.toLocaleString()}</strong></span>
+            <span class="wd-cnt-slot">Slot <strong class="wd-num">${slotCnt.toLocaleString()}</strong></span>
+          </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
       wdWrap.querySelectorAll('[data-wd]').forEach(p => {
         p.onclick = () => {
           state.date = p.dataset.wd;
@@ -178,28 +161,24 @@ export async function renderDashboardView(container, appCtx) {
         holBanner.classList.add('hidden');
       }
 
-      // KPIs
+      // Compact inline KPIs
       const t = data.totals;
       container.querySelector('#dash-kpis').innerHTML = `
-        <div class="kpi-card">
-          <div class="kpi-label">ผู้ป่วยนัดต่อเนื่อง (ยังไม่มา)</div>
-          <div class="kpi-value">${t.pendingFollowup.toLocaleString()}</div>
-          <div class="kpi-sub">วันที่ ${escapeHtml(formatThaiDate(data.date))}</div>
+        <div class="dash-kpi-chip" title="ผู้ป่วยนัดต่อเนื่อง (ยังไม่มา) วันที่ ${escapeHtml(formatThaiDate(data.date))}">
+          <span class="dash-kpi-label">ยังไม่มา</span>
+          <strong class="dash-kpi-val">${t.pendingFollowup.toLocaleString()}</strong>
         </div>
-        <div class="kpi-card indigo">
-          <div class="kpi-label">นัดผ่านระบบ Slot Time</div>
-          <div class="kpi-value">${t.slottedCount.toLocaleString()}</div>
-          <div class="kpi-sub">จากรายการทั้งหมด ${t.totalAppointments.toLocaleString()} ราย</div>
+        <div class="dash-kpi-chip indigo" title="นัดผ่านระบบ Slot Time จากทั้งหมด ${t.totalAppointments.toLocaleString()} ราย">
+          <span class="dash-kpi-label">นัด Slot</span>
+          <strong class="dash-kpi-val">${t.slottedCount.toLocaleString()}</strong>
         </div>
-        <div class="kpi-card success">
-          <div class="kpi-label">โควต้า Slot ว่างคงเหลือ</div>
-          <div class="kpi-value">${t.remainingQuota.toLocaleString()}</div>
-          <div class="kpi-sub">โควต้ารวม ${t.totalQuota.toLocaleString()} ราย</div>
+        <div class="dash-kpi-chip success" title="โควต้า Slot ว่างคงเหลือจากทั้งหมด ${t.totalQuota.toLocaleString()} ราย">
+          <span class="dash-kpi-label">Slot ว่าง</span>
+          <strong class="dash-kpi-val">${t.remainingQuota.toLocaleString()}<small>/${t.totalQuota.toLocaleString()}</small></strong>
         </div>
-        <div class="kpi-card warning">
-          <div class="kpi-label">มาตามนัดแล้ว (fuok=1)</div>
-          <div class="kpi-value">${t.arrivedCount.toLocaleString()}</div>
-          <div class="kpi-sub">คลินิกที่เปิดใช้ ${data.clinics.length} คลินิก</div>
+        <div class="dash-kpi-chip warning" title="มาตามนัดแล้ว (fuok=1)">
+          <span class="dash-kpi-label">มาแล้ว</span>
+          <strong class="dash-kpi-val">${t.arrivedCount.toLocaleString()}</strong>
         </div>
       `;
 
@@ -210,15 +189,15 @@ export async function renderDashboardView(container, appCtx) {
       const matrixHint = container.querySelector('#dash-matrix-hint');
 
       if (state.cln !== 'ALL' && data.clinicStats?.length === 1) {
-        // Single clinic selected -> show spacious individual Slot cards!
+        // Single clinic selected -> show compact interactive Slot cards in left pane
         const cs = data.clinicStats[0];
         matrixTitle.textContent = `สถานะ Slot — ${cs.clinic_name} (${cs.cln})`;
-        matrixHint.textContent = 'คลิกการ์ด Slot เพื่อกรองรายชื่อคนไข้ใน Slot นั้น';
+        matrixHint.textContent = 'คลิกการ์ด Slot เพื่อกรองรายชื่อทางขวา';
         showAllSlotsBtn.classList.remove('hidden');
         showAllSlotsBtn.className = state.filterSlotId === null ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-outline';
-        showAllSlotsBtn.textContent = `แสดงนัดทั้งหมด (${(data.appointments || []).length})`;
+        showAllSlotsBtn.textContent = `ทั้งหมด (${(data.appointments || []).length})`;
 
-        cGrid.className = 'slot-grid';
+        cGrid.className = 'dash-slot-list';
         cGrid.innerHTML = (cs.slots || []).map(s => {
           const pct = s.max_quota > 0 ? Math.min(100, Math.round((s.booked / s.max_quota) * 100)) : 0;
           const barCls = pct >= 100 ? 'full' : pct >= 75 ? 'warning' : '';
@@ -249,9 +228,9 @@ export async function renderDashboardView(container, appCtx) {
       } else {
         // ALL clinics overview
         matrixTitle.textContent = `สถานะ Slot รวมทุกคลินิก (${(data.clinicStats || []).length} คลินิก)`;
-        matrixHint.textContent = 'คลิกการ์ดคลินิกเพื่อเลือกดูเฉพาะคลินิกนั้น';
+        matrixHint.textContent = 'คลิกการ์ดคลินิกเพื่อดูรายช่วงเวลา';
         showAllSlotsBtn.classList.add('hidden');
-        cGrid.className = 'grid grid-auto';
+        cGrid.className = 'dash-slot-list';
         cGrid.innerHTML = (data.clinicStats || []).map(cs => {
           const pct = cs.totalQuota > 0 ? Math.min(100, Math.round((cs.totalBooked / cs.totalQuota) * 100)) : 0;
           const barCls = pct >= 100 ? 'full' : pct >= 75 ? 'warning' : '';
@@ -299,10 +278,11 @@ export async function renderDashboardView(container, appCtx) {
     }
     table = new Tabulator(target, {
       data: rows,
+      height: '100%',
       layout: 'fitDataFill',
       pagination: 'local',
-      paginationSize: 20,
-      paginationSizeSelector: [20, 50, 100],
+      paginationSize: 25,
+      paginationSizeSelector: [25, 50, 100],
       placeholder: 'ไม่พบรายการนัดต่อเนื่องในวันที่เลือก',
       columnDefaults: {
         vertAlign: 'middle',
@@ -512,16 +492,7 @@ export async function renderDashboardView(container, appCtx) {
     applyTableFilter();
   };
   container.querySelector('#dash-refresh').onclick = loadDashboard;
-  container.querySelector('#dash-exec-report').onclick = () => {
-    openExecutiveReportModal({
-      cln: state.cln || 'ALL',
-      isAdmin: Boolean(appCtx.getUser?.()?.isAdmin),
-    });
-  };
   container.querySelector('#dash-new-book').onclick = () => appCtx.navigate('booking');
-  container.querySelector('#dash-export').onclick = () => {
-    if (table) table.download('csv', `hislot-appointments-${state.date}.csv`, { bom: true });
-  };
   elSearch.oninput = () => {
     if (!table) return;
     const q = elSearch.value.trim().toLowerCase();

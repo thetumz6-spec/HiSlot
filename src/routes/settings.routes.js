@@ -21,6 +21,7 @@ export default async function settingsRoutes(fastify) {
         : null,
       defaultDctFormat: config.defaultDctFormat,
       allowOtherClinicBooking: config.allowOtherClinicBooking,
+      registerBeforeMins: config.registerBeforeMins,
       adminDctCodes: config.adminDctCodes.join(','),
       isAdmin: Boolean(request.user?.isAdmin),
       isSuperAdmin,
@@ -363,16 +364,44 @@ export default async function settingsRoutes(fastify) {
   });
 
   // ================= ADMIN-ONLY BOOKING POLICY =================
-  fastify.post('/api/settings/booking-policy', { preHandler: [requireAdmin] }, async (request) => {
+  fastify.post('/api/settings/booking-policy', { preHandler: [requireAdmin] }, async (request, reply) => {
     const b = request.body || {};
-    const allow = Boolean(b.allowOtherClinicBooking);
-    updateEnvValues({ ALLOW_OTHER_CLINIC_BOOKING: allow ? '1' : '0' });
+    const updates = {};
+    const messages = [];
+
+    if (b.allowOtherClinicBooking !== undefined) {
+      const allow = Boolean(b.allowOtherClinicBooking);
+      updates.ALLOW_OTHER_CLINIC_BOOKING = allow ? '1' : '0';
+      messages.push(
+        allow
+          ? 'เปิดการนัดคลินิกอื่นเรียบร้อยแล้ว'
+          : 'ปิดการนัดคลินิกอื่นแล้ว (อนุญาตเฉพาะ Slot คลินิกตัวเอง และ LAB / X-RAY)'
+      );
+    }
+
+    if (b.registerBeforeMins !== undefined) {
+      const raw = Number(b.registerBeforeMins);
+      if (!Number.isFinite(raw) || raw < 0 || raw > 180) {
+        return reply.code(400).send({ error: 'กรุณาระบุเวลาลงทะเบียนก่อนนัดระหว่าง 0 - 180 นาที' });
+      }
+      const mins = Math.round(raw);
+      updates.REGISTER_BEFORE_MINS = String(mins);
+      messages.push(
+        mins > 0
+          ? `บันทึกเวลาลงทะเบียนก่อนนัด ${mins} นาที เรียบร้อยแล้ว`
+          : 'ปิดการแสดงขั้นตอนมาลงทะเบียนในใบนัดเรียบร้อยแล้ว'
+      );
+    }
+
+    if (Object.keys(updates).length > 0) {
+      updateEnvValues(updates);
+    }
+
     return {
       ok: true,
       allowOtherClinicBooking: config.allowOtherClinicBooking,
-      message: allow
-        ? 'เปิดการนัดคลินิกอื่นเรียบร้อยแล้ว'
-        : 'ปิดการนัดคลินิกอื่นแล้ว (อนุญาตเฉพาะ Slot คลินิกตัวเอง และ LAB / X-RAY)',
+      registerBeforeMins: config.registerBeforeMins,
+      message: messages.join(' • ') || 'บันทึกนโยบายเรียบร้อยแล้ว',
     };
   });
 

@@ -31,9 +31,18 @@ function updateUserUi() {
   document.getElementById('sb-user-name').textContent = currentUser.fullName || currentUser.dct;
   document.getElementById('sb-user-role').innerHTML =
     `dct: ${currentUser.dct}${currentUser.isAdmin ? ' • <span style="color:#38bdf8;font-weight:700;">ADMIN</span>' : ''}`;
-  const settingsNavLabel = document.querySelector('.nav-item[data-view="settings"] span');
+  const settingsNavBtn = document.querySelector('.nav-item[data-view="settings"]');
+  const settingsNavLabel = settingsNavBtn?.querySelector('span');
+  const settingsText = isSuperAdminUser(currentUser) ? 'ตั้งค่าระบบ / HIS' : 'ตั้งค่าระบบ';
   if (settingsNavLabel) {
-    settingsNavLabel.textContent = isSuperAdminUser(currentUser) ? 'ตั้งค่าระบบ / HIS' : 'ตั้งค่าระบบ';
+    settingsNavLabel.textContent = settingsText;
+  }
+  if (settingsNavBtn) {
+    settingsNavBtn.title = settingsText;
+  }
+  const userChip = document.getElementById('sb-user-chip');
+  if (userChip) {
+    userChip.title = `${currentUser.fullName || currentUser.dct} (dct: ${currentUser.dct})`;
   }
 }
 
@@ -80,6 +89,31 @@ async function navigate(viewName) {
 
 async function boot() {
   initFontScale();
+
+  // Collapsible Sidebar (default: collapsed)
+  const appShell = document.getElementById('app-shell');
+  const toggleSidebarBtn = document.getElementById('btn-toggle-sidebar');
+  const applySidebarCollapsed = (collapsed, persist = false) => {
+    if (!appShell) return;
+    appShell.classList.toggle('sidebar-collapsed', collapsed);
+    if (toggleSidebarBtn) {
+      toggleSidebarBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      toggleSidebarBtn.title = collapsed ? 'ขยายเมนูด้านข้าง' : 'พับเมนูด้านข้าง';
+    }
+    if (persist) {
+      localStorage.setItem('hislot_sidebar_collapsed', collapsed ? '1' : '0');
+    }
+  };
+  const savedSidebarState = localStorage.getItem('hislot_sidebar_collapsed');
+  const initialCollapsed = savedSidebarState === null ? true : savedSidebarState === '1';
+  applySidebarCollapsed(initialCollapsed, false);
+  if (toggleSidebarBtn) {
+    toggleSidebarBtn.onclick = () => {
+      const nextCollapsed = !appShell.classList.contains('sidebar-collapsed');
+      applySidebarCollapsed(nextCollapsed, true);
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
+    };
+  }
 
   document.querySelectorAll('.font-scale-btn').forEach(btn => {
     btn.onclick = () => {

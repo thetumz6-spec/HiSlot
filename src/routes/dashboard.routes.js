@@ -151,6 +151,39 @@ export default async function dashboardRoutes(fastify) {
       }
     }
 
+    // Count normal vs slot appointments across upcomingWorkdays for the selected clinic(s)
+    const wdCountMap = new Map();
+    if (allMatchCodes.length > 0 && upcomingWorkdays.length > 0) {
+      const wdDates = upcomingWorkdays.map(w => w.date);
+      const wdFuokWhere = mode === 'all' ? '' : 'AND fuok = 0';
+      const wdRows = await query(
+        `SELECT DATE_FORMAT(fudate, '%Y-%m-%d') AS d,
+                COUNT(DISTINCT CASE WHEN slot_id IS NULL OR slot_id = 0 THEN CONCAT(cln, '|', IF(vn > 0, CONCAT('VN:', vn), CONCAT('ID:', id))) END) AS normal_cnt,
+                COUNT(DISTINCT CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN CONCAT(cln, '|', IF(vn > 0, CONCAT('VN:', vn), CONCAT('ID:', id))) END) AS slot_cnt
+         FROM oapp
+         WHERE fudate IN (${wdDates.map(() => '?').join(',')})
+           AND BINARY cln IN (${allMatchCodes.map(() => '?').join(',')})
+           ${wdFuokWhere}
+         GROUP BY d`,
+        [...wdDates, ...allMatchCodes]
+      );
+      for (const r of wdRows) {
+        wdCountMap.set(r.d, {
+          normalCount: Number(r.normal_cnt || 0),
+          slotCount: Number(r.slot_cnt || 0),
+        });
+      }
+    }
+    const upcomingWorkdaysWithCounts = upcomingWorkdays.map(w => {
+      const c = wdCountMap.get(w.date) || { normalCount: 0, slotCount: 0 };
+      return {
+        ...w,
+        normalCount: c.normalCount,
+        slotCount: c.slotCount,
+        totalCount: c.normalCount + c.slotCount,
+      };
+    });
+
     // Load slot setups for active clinics
     const slotSetups = activeClinics.length
       ? await query(
@@ -161,7 +194,16 @@ export default async function dashboardRoutes(fastify) {
         )
       : [];
 
-    const slotById = new Map(slotSetups.map(s => [s.id, s]));
+    const slotById = new Map(slotSetups.map(s => [Number(s.id), s]));
+    const slotByClnFutime = new Map();
+    for (const s of slotSetups) {
+      if (s.is_break) continue;
+      const ft = Number(s.futime_int || 0);
+      const key = `${s.cln}|${ft}`;
+      if (ft > 0 && !slotByClnFutime.has(key)) {
+        slotByClnFutime.set(key, s);
+      }
+    }
 
     // Query clinic appointments on requestedDate (both Slot and Normal unless mode === 'slot_only')
     let clinicOapps = [];
@@ -191,7 +233,8 @@ export default async function dashboardRoutes(fastify) {
       // Enforce 1 VN = 1 appointment per clinic
       const seenDashKey = new Set();
       for (const r of rawClinicOapps) {
-        const canonC = oappCodeToCanon.get(String(r.oapp_cln || '').trim()) || String(r.oapp_cln || '').trim();
+        const rawCln = String(r.oapp_cln || '').trim();
+        const canonC = oappCodeToClinic.get(rawCln)?.cln || rawCln;
         const k = `${canonC}|${Number(r.vn || 0) > 0 ? `VN:${r.vn}` : `ID:${r.id}`}`;
         if (seenDashKey.has(k)) continue;
         seenDashKey.add(k);
@@ -288,16 +331,32 @@ export default async function dashboardRoutes(fastify) {
       const canonCln = canonClinic ? canonClinic.cln : row.oapp_cln;
       const cStat = clinicStatsMap.get(canonCln);
 
-      const matchedSlot = row.slot_id ? slotById.get(Number(row.slot_id)) : null;
+      const isSlotRow = Boolean(row.slot_id && Number(row.slot_id) > 0);
+      let matchedSlot = isSlotRow ? (slotById.get(Number(row.slot_id)) || null) : null;
+      if (isSlotRow && (!matchedSlot || matchedSlot.cln !== canonCln)) {
+        const ft = Number(row.futime || 0);
+        if (ft > 0) {
+          matchedSlot = slotByClnFutime.get(`${canonCln}|${ft}`) || null;
+          if (!matchedSlot && cStat) {
+            // Secondary fallback: match slot whose [start_time, end_time) contains futime
+            const foundByRange = cStat.slots.find(s => {
+              const sInt = Number(String(s.start_time || '').replace(':', '')) || 0;
+              const eInt = Number(String(s.end_time || '').replace(':', '')) || 0;
+              return sInt > 0 && eInt > sInt && ft >= sInt && ft < eInt;
+            });
+            if (foundByRange) matchedSlot = slotById.get(Number(foundByRange.id)) || foundByRange;
+          }
+        }
+      }
 
       if (cStat) {
         cStat.totalBooked++;
         if (Number(row.fuok) === 0) cStat.pendingCount++;
         else cStat.arrivedCount++;
-        if (row.slot_id) cStat.slotBookedCount++;
+        if (isSlotRow) cStat.slotBookedCount++;
 
         if (matchedSlot) {
-          const sItem = cStat.slots.find(s => s.id === matchedSlot.id);
+          const sItem = cStat.slots.find(s => Number(s.id) === Number(matchedSlot.id));
           if (sItem) sItem.booked++;
         }
       }
@@ -367,6 +426,7 @@ export default async function dashboardRoutes(fastify) {
         futime: Number(row.futime || 0),
         futimeText: intToTimeStr(row.futime) || 'ไม่ระบุเวลา',
         slot_id: row.slot_id || null,
+        matchedSlotId: matchedSlot ? Number(matchedSlot.id) : null,
         slotLabel: matchedSlot ? matchedSlot.slot_label : (intToTimeStr(row.futime) || 'นอก Slot'),
         fuok: Number(row.fuok || 0),
         dscrptn: row.dscrptn || '',
@@ -400,7 +460,7 @@ export default async function dashboardRoutes(fastify) {
       isWorkday: !isHoliday && !isWeekend,
       mode,
       clnFilter,
-      upcomingWorkdays,
+      upcomingWorkdays: upcomingWorkdaysWithCounts,
       clinics,
       totals,
       clinicStats,

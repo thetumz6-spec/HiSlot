@@ -99,6 +99,18 @@ export async function renderSettingsView(container, appCtx) {
                   </div>
                 </div>
               </div>
+
+              <div class="mt-3" style="border-top:1px solid var(--border); padding-top:0.9rem;">
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="set-register-before-mins">เวลาลงทะเบียนก่อนนัด (แสดงขั้นตอน "มาลงทะเบียน" ในใบนัด A5)</label>
+                  <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+                    <input id="set-register-before-mins" type="number" min="0" max="180" step="5" value="30" class="form-control font-mono" style="width:110px;">
+                    <span class="text-sm text-muted">นาที ก่อนขั้นตอนแรก</span>
+                    <button type="button" id="set-btn-save-reg-mins" class="btn btn-primary btn-sm">บันทึก</button>
+                  </div>
+                  <div class="form-hint mt-1">ค่าเริ่มต้น 30 นาที (เช่น นัดแรก 07:00 น. → มาลงทะเบียน 06:30 น. • ใส่ 0 หากไม่ต้องการแสดงขั้นตอนนี้)</div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -638,6 +650,42 @@ export async function renderSettingsView(container, appCtx) {
         showToast(err.message, 'error');
       }
     };
+
+    const elRegMins = container.querySelector('#set-register-before-mins');
+    const btnSaveRegMins = container.querySelector('#set-btn-save-reg-mins');
+    if (elRegMins) {
+      elRegMins.value = cfgRes.registerBeforeMins !== undefined ? cfgRes.registerBeforeMins : 30;
+    }
+    const saveRegisterBeforeMins = async () => {
+      if (!elRegMins || !btnSaveRegMins) return;
+      const mins = Number(elRegMins.value);
+      if (!Number.isFinite(mins) || mins < 0 || mins > 180) {
+        showToast('กรุณาระบุเวลาลงทะเบียนก่อนนัดระหว่าง 0 - 180 นาที', 'warning');
+        return;
+      }
+      btnSaveRegMins.disabled = true;
+      try {
+        const res = await api('/api/settings/booking-policy', {
+          method: 'POST',
+          body: { registerBeforeMins: Math.round(mins) },
+        });
+        elRegMins.value = res.registerBeforeMins;
+        showToast(res.message || 'บันทึกเวลาลงทะเบียนก่อนนัดเรียบร้อย', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btnSaveRegMins.disabled = false;
+      }
+    };
+    if (btnSaveRegMins) btnSaveRegMins.onclick = saveRegisterBeforeMins;
+    if (elRegMins) {
+      elRegMins.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveRegisterBeforeMins();
+        }
+      };
+    }
 
     const sel = container.querySelector('#set-add-cln-select');
     sel.innerHTML = (hisRes.clinics || []).map(c =>

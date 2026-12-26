@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit-table';
-import { ROOT_DIR } from '../config/env.js';
+import { config, ROOT_DIR } from '../config/env.js';
 import { intToTimeStr, subtractMinutesFromTime, toYmd } from '../utils/hi-rules.js';
 
 const FONT_BOLD = path.join(ROOT_DIR, 'assets', 'fonts', 'THSarabun Bold.ttf');
@@ -173,7 +173,7 @@ function subtractMinutesFromStepTime(rawTime, mins) {
 }
 
 /**
- * Build chronologically sorted step-by-step items (REG -> LAB -> X-RAY -> PRCD -> Clinic)
+ * Build chronologically sorted clinical step-by-step items (LAB -> X-RAY -> PRCD -> Clinic)
  */
 function buildChronologicalSteps(page) {
   const steps = [];
@@ -275,24 +275,6 @@ function buildChronologicalSteps(page) {
 
   steps.sort((a, b) => (a.sortTime - b.sortTime) || (a.tie - b.tie));
 
-  // Prepend registration step 15 minutes before the first step
-  if (steps.length > 0) {
-    const firstClinical = steps[0];
-    const regTime = subtractMinutesFromStepTime(firstClinical.rawTime, 15);
-    steps.unshift({
-      kind: 'REG',
-      rawTime: regTime,
-      sortTime: regTime ? parseTimeSortKey(regTime) : -1,
-      tie: -1,
-      timeText: regTime ? `${regTime} น.` : 'ลงทะเบียน',
-      badgeBg: '#e0f2fe',
-      badgeBorder: '#0284c7',
-      badgeColor: '#075985',
-      title: 'มาลงทะเบียน',
-      detail: 'ยื่นใบนัดและบัตรประชาชนที่จุดลงทะเบียน (ก่อนเวลานัด 15 นาที)',
-    });
-  }
-
   return steps;
 }
 
@@ -308,6 +290,7 @@ export async function generateAppointmentPdfBuffer({
   advice = '',
   printerName = '-',
   pageSize = 'A5',
+  registerBeforeMins = config.registerBeforeMins,
 }) {
   const PAGE_W = 595.28;
   const PAGE_H = pageSize === 'A4' ? 841.89 : 841.89 / 2; // 420.94 pt (A5 Landscape)
@@ -479,20 +462,36 @@ export async function generateAppointmentPdfBuffer({
     // Vertical divider
     doc.save().strokeColor('#e2c98d').lineWidth(1.4).moveTo(334, heroY + 14).lineTo(334, heroY + heroH - 14).stroke().restore();
 
-    // Build chronological steps first so the Hero Time shows the earliest clinical arrival step (e.g. LAB 07:00 น.)
+    // Build chronological clinical steps first so the Hero Time shows "มาลงทะเบียน" before the earliest step (LAB / X-RAY / PRCD / Clinic)
     const steps = buildChronologicalSteps(page);
-    const firstStep = steps.find(s => s.kind !== 'REG') || null;
-
-    // Right half: Big Clock icon + Earliest Appointment Time Label + Extra-Bold Huge Time
-    drawClockIcon(doc, 369, heroY + 54, 25);
-
-    let heroTimeLabel = 'เวลานัดหมาย';
+    const firstStep = steps[0] || null;
+    const regMins = Number.isFinite(Number(registerBeforeMins))
+      ? Math.max(0, Math.round(Number(registerBeforeMins)))
+      : 30;
     const heroStartOnly = page.isSlot
       ? (extractSlotStartTime(page.slotLabel, mainTimeStr) || String(mainTimeStr || '').replace(':', '.'))
       : String(mainTimeStr || '').replace(':', '.');
+    const baseTimeForReg = firstStep?.rawTime || heroStartOnly;
+    const regTime = regMins > 0 ? subtractMinutesFromStepTime(baseTimeForReg, regMins) : '';
+
+    // Right half: Big Clock icon + Registration Time (or Appointment Time if regMins=0) + Extra-Bold Huge Time
+    drawClockIcon(doc, 369, heroY + 54, 25);
+
+    let heroTimeLabel = 'เวลานัดหมาย';
     let heroTimeText = `${heroStartOnly} น.`;
 
-    if (firstStep && firstStep.kind === 'LAB' && firstStep.rawTime) {
+    if (regTime) {
+      heroTimeText = `${regTime} น.`;
+      if (firstStep && firstStep.kind === 'LAB') {
+        heroTimeLabel = 'มาลงทะเบียน (ก่อนเจาะเลือด LAB)';
+      } else if (firstStep && firstStep.kind === 'XRAY') {
+        heroTimeLabel = 'มาลงทะเบียน (ก่อนเอกซเรย์ X-RAY)';
+      } else if (firstStep && firstStep.kind === 'PRCD') {
+        heroTimeLabel = 'มาลงทะเบียน (ก่อนหัตถการ)';
+      } else {
+        heroTimeLabel = 'มาลงทะเบียน';
+      }
+    } else if (firstStep && firstStep.kind === 'LAB' && firstStep.rawTime) {
       heroTimeLabel = 'เวลานัดหมายแรก (เจาะเลือด LAB)';
       heroTimeText = `${firstStep.rawTime} น.`;
     } else if (firstStep && firstStep.kind === 'XRAY' && firstStep.rawTime) {

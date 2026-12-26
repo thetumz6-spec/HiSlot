@@ -12,6 +12,13 @@ export const ENV_PATH = process.env.ENV_PATH
 
 dotenv.config({ path: ENV_PATH });
 
+function parseRegisterBeforeMins(val, fallback = 30) {
+  if (val === undefined || val === null || String(val).trim() === '') return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(180, Math.max(0, Math.round(n)));
+}
+
 export const config = {
   port: Number(process.env.PORT || 3080),
   host: process.env.HOST || '0.0.0.0',
@@ -26,6 +33,7 @@ export const config = {
   adminPassword: process.env.ADMIN_PASSWORD || '',
   defaultDctFormat: process.env.DEFAULT_DCT_FORMAT || '4',
   allowOtherClinicBooking: process.env.ALLOW_OTHER_CLINIC_BOOKING === '1',
+  registerBeforeMins: parseRegisterBeforeMins(process.env.REGISTER_BEFORE_MINS, 30),
   his: {
     host: process.env.HIS_HOST || '192.168.8.2',
     port: Number(process.env.HIS_PORT || 3306),
@@ -78,6 +86,9 @@ export function updateEnvValues(updates) {
   if (updates.DEFAULT_DCT_FORMAT !== undefined) config.defaultDctFormat = updates.DEFAULT_DCT_FORMAT;
   if (updates.ALLOW_OTHER_CLINIC_BOOKING !== undefined) {
     config.allowOtherClinicBooking = String(updates.ALLOW_OTHER_CLINIC_BOOKING) === '1';
+  }
+  if (updates.REGISTER_BEFORE_MINS !== undefined) {
+    config.registerBeforeMins = parseRegisterBeforeMins(updates.REGISTER_BEFORE_MINS, 30);
   }
   if (updates.ADMIN_DCT_CODES !== undefined) {
     config.adminDctCodes = String(updates.ADMIN_DCT_CODES)
