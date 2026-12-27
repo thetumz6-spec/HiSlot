@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import PDFDocument from 'pdfkit-table';
 import { config, ROOT_DIR } from '../config/env.js';
-import { intToTimeStr, subtractMinutesFromTime, toYmd } from '../utils/hi-rules.js';
+import { DEFAULT_CLINIC_CONTACT_TEL, intToTimeStr, subtractMinutesFromTime, toYmd } from '../utils/hi-rules.js';
 
 const FONT_BOLD = path.join(ROOT_DIR, 'assets', 'fonts', 'THSarabun Bold.ttf');
 const FONT_REG = path.join(ROOT_DIR, 'assets', 'fonts', 'THSarabun.ttf');
@@ -302,7 +302,7 @@ export async function generateAppointmentPdfBuffer({
   const chwName = hospital?.hi_chw_nm
     ? `จังหวัด${String(hospital.hi_chw_nm).replace(/^จังหวัด/, '').trim()}`
     : 'จังหวัดอุบลราชธานี';
-  const telText = (hospital?.tel || '045-424250-3').split(/fax/i)[0].trim() || '045-424250-3';
+  const defaultTelText = DEFAULT_CLINIC_CONTACT_TEL;
 
   const doc = new PDFDocument({
     margin: 0,
@@ -446,12 +446,12 @@ export async function generateAppointmentPdfBuffer({
     // Left half: Big Day-of-week Calendar Badge + "วันนัดหมายครั้งต่อไป" + Extra-Bold Huge Date
     drawCalendarDayBadge(doc, 38, heroY + 14, 70, 76, dateInfo.dayName, setBold);
     doc.fillColor(CRIMSON);
-    setBold(15.5).text('วันนัดหมายครั้งต่อไป', 118, heroY + 12, { width: 215, lineBreak: false });
+    setBold(22).text('วันนัดหมายครั้งต่อไป', 118, heroY + 7, { width: 215, lineBreak: false });
 
     // Extra-bold (fill + heavy stroke) huge date for maximum elderly legibility
     doc.save();
     doc.fillColor(CRIMSON).strokeColor(CRIMSON).lineWidth(1.2);
-    setBold(45).text(dateInfo.shortDateBE, 118, heroY + 31, {
+    setBold(45).text(dateInfo.shortDateBE, 118, heroY + 34, {
       width: 215,
       lineBreak: false,
       fill: true,
@@ -482,15 +482,7 @@ export async function generateAppointmentPdfBuffer({
 
     if (regTime) {
       heroTimeText = `${regTime} น.`;
-      if (firstStep && firstStep.kind === 'LAB') {
-        heroTimeLabel = 'มาลงทะเบียน (ก่อนเจาะเลือด LAB)';
-      } else if (firstStep && firstStep.kind === 'XRAY') {
-        heroTimeLabel = 'มาลงทะเบียน (ก่อนเอกซเรย์ X-RAY)';
-      } else if (firstStep && firstStep.kind === 'PRCD') {
-        heroTimeLabel = 'มาลงทะเบียน (ก่อนหัตถการ)';
-      } else {
-        heroTimeLabel = 'มาลงทะเบียน';
-      }
+      heroTimeLabel = 'มาลงทะเบียน';
     } else if (firstStep && firstStep.kind === 'LAB' && firstStep.rawTime) {
       heroTimeLabel = 'เวลานัดหมายแรก (เจาะเลือด LAB)';
       heroTimeText = `${firstStep.rawTime} น.`;
@@ -502,11 +494,13 @@ export async function generateAppointmentPdfBuffer({
       heroTimeText = `${firstStep.rawTime} น.`;
     }
 
+    const heroTimeLabelSz = heroTimeLabel.length > 16 ? 14.5 : 22;
+    const heroTimeLabelY = heroTimeLabel.length > 16 ? heroY + 12 : heroY + 7;
     doc.fillColor(NAVY);
-    setBold(14.5).text(heroTimeLabel, 404, heroY + 12, { width: 170, lineBreak: false });
+    setBold(heroTimeLabelSz).text(heroTimeLabel, 404, heroTimeLabelY, { width: 170, lineBreak: false });
 
     const heroTimeFontSz = heroTimeText.length > 10 ? 30 : 46;
-    const heroTimeY = heroTimeText.length > 10 ? heroY + 38 : heroY + 30;
+    const heroTimeY = heroTimeText.length > 10 ? heroY + 40 : heroY + 33;
     doc.save();
     doc.fillColor(CRIMSON).strokeColor(CRIMSON).lineWidth(1.3);
     setBold(heroTimeFontSz).text(heroTimeText, 404, heroTimeY, {
@@ -788,17 +782,23 @@ export async function generateAppointmentPdfBuffer({
     // =========================================================================
     // 5. FOOTER BAR — PHONE, PRINTER/RECORDER, TIMESTAMP & BOTTOM NOTICE
     // =========================================================================
-    doc.roundedRect(18, 378, 240, 22, 11).fillAndStroke('#e0effa', '#93c5fd');
+    const pageTelText = String(page.contactTel || '').trim() || defaultTelText;
+    const telFullStr = `สอบถามเพิ่มเติม : ${pageTelText}`;
+    setBold(14.5);
+    const telPillW = Math.min(315, Math.max(240, Math.ceil(doc.widthOfString(telFullStr)) + 40));
+    doc.roundedRect(18, 378, telPillW, 22, 11).fillAndStroke('#e0effa', '#93c5fd');
     drawPhoneCircleIcon(doc, 30, 389);
     doc.fillColor(NAVY);
-    setBold(14.5).text(`สอบถามเพิ่มเติม : ${telText}`, 45, 379.5, { width: 206, lineBreak: false });
+    setBold(14.5).text(telFullStr, 45, 379.5, { width: telPillW - 34, ellipsis: true, lineBreak: false });
 
     const metaParts = [];
     if (printerName && printerName !== '-') metaParts.push(`ผู้พิมพ์ : ${printerName}`);
     metaParts.push(`วันที่พิมพ์ : ${formattedNow}`);
+    const metaX = 18 + telPillW + 8;
+    const metaW = Math.max(120, PAGE_W - 18 - metaX);
     doc.fillColor(MUTED);
-    setReg(12).text(metaParts.join('  |  '), 264, 382, {
-      width: 313,
+    setReg(12).text(metaParts.join('  |  '), metaX, 382, {
+      width: metaW,
       align: 'right',
       ellipsis: true,
       lineBreak: false,

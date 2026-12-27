@@ -694,6 +694,7 @@ export async function renderSettingsView(container, appCtx) {
 
     const listEl = container.querySelector('#set-slot-clinics-list');
     const clinics = slotRes.clinics || [];
+    const DEFAULT_TEL = '045-424250 ต่อ 3';
     listEl.innerHTML = `
       <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px;">
         <table class="day-patients-table" style="font-size:0.88rem;">
@@ -703,6 +704,7 @@ export async function renderSettingsView(container, appCtx) {
               <th class="col-fit">รหัสคลินิก</th>
               <th class="col-fit" style="text-align:center;">รหัสบันทึก</th>
               <th>ชื่อคลินิก</th>
+              <th style="min-width:250px;">เบอร์ติดต่อคลินิก</th>
               <th class="col-fit">สถานะ</th>
               <th class="col-fit" style="text-align:right;">เปิด / ปิด</th>
             </tr>
@@ -714,6 +716,12 @@ export async function renderSettingsView(container, appCtx) {
                 <td class="col-fit font-mono"><strong>${escapeHtml(c.cln)}</strong></td>
                 <td class="col-fit" style="text-align:center;"><span class="tag-pill tag-sky font-mono">${escapeHtml(c.oapp_cln_code)}</span></td>
                 <td>${escapeHtml(c.clinic_name)}</td>
+                <td>
+                  <div class="flex items-center gap-1">
+                    <input type="text" maxlength="100" class="form-control form-control-sm" style="min-width:165px; padding:0.25rem 0.5rem; font-size:0.84rem;" data-tel-input="${escapeHtml(c.cln)}" value="${escapeHtml((c.contact_tel || '').trim() || DEFAULT_TEL)}" placeholder="${DEFAULT_TEL}" data-enter-ignore="1">
+                    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;" data-save-tel-cln="${escapeHtml(c.cln)}">บันทึก</button>
+                  </div>
+                </td>
                 <td class="col-fit">${c.is_active ? '<span class="tag-pill tag-emerald">เปิดใช้ Slot</span>' : '<span class="tag-pill tag-rose">ปิด</span>'}</td>
                 <td class="col-fit" style="text-align:right;">
                   <label class="toggle-switch success" style="justify-content:flex-end;">
@@ -727,6 +735,38 @@ export async function renderSettingsView(container, appCtx) {
         </table>
       </div>
     `;
+
+    const saveClinicTelRow = async (clnCode, btnEl) => {
+      const inp = listEl.querySelector(`[data-tel-input="${CSS.escape(clnCode)}"]`);
+      if (!inp) return;
+      if (btnEl) btnEl.disabled = true;
+      try {
+        const res = await api(`/api/settings/clinics/${encodeURIComponent(clnCode)}`, {
+          method: 'PUT',
+          body: { contact_tel: inp.value.trim() },
+        });
+        inp.value = (res.clinic?.contact_tel || '').trim() || DEFAULT_TEL;
+        showToast(`บันทึกเบอร์ติดต่อคลินิก ${clnCode} เรียบร้อย`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    };
+
+    listEl.querySelectorAll('[data-save-tel-cln]').forEach(btn => {
+      btn.onclick = () => saveClinicTelRow(btn.dataset.saveTelCln, btn);
+    });
+    listEl.querySelectorAll('[data-tel-input]').forEach(inp => {
+      inp.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const clnCode = inp.dataset.telInput;
+          const btn = listEl.querySelector(`[data-save-tel-cln="${CSS.escape(clnCode)}"]`);
+          saveClinicTelRow(clnCode, btn);
+        }
+      };
+    });
 
     listEl.querySelectorAll('[data-toggle-cln]').forEach(chk => {
       chk.onchange = async () => {

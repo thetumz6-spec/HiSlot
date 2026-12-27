@@ -7,6 +7,8 @@
  * - Procedure order -> '2' + codeprcd (e.g. IV 001 -> '2001', EKG 8952 -> '28952')
  */
 
+export const DEFAULT_CLINIC_CONTACT_TEL = '045-424250 ต่อ 3';
+
 export const DEFAULT_SLOT_CLINICS = [
   { cln: '10100', clinic_name: 'คลินิกตรวจโรคทั่วไป', sort_order: 1 },
   { cln: '90100', clinic_name: 'คลินิกเบาหวาน-ความดัน', sort_order: 2 },

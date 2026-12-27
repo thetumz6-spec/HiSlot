@@ -1,6 +1,7 @@
 import { query, getPool } from '../db/pool.js';
 import { requireAuth } from '../plugins/auth.js';
 import {
+  DEFAULT_CLINIC_CONTACT_TEL,
   getOappMatchCodesForClinic,
   normalizeSqlTime,
   timeStrToInt,
@@ -148,6 +149,33 @@ export default async function slotsRoutes(fastify) {
     }
     const rows = await query('SELECT * FROM slot_setup ORDER BY cln ASC, start_time ASC, slot_no ASC');
     return { slots: rows };
+  });
+
+  // Update per-clinic contact phone number (accessible to authenticated clinic staff)
+  fastify.put('/api/slots/clinic-contact', { preHandler: [requireAuth] }, async (request, reply) => {
+    const b = request.body || {};
+    const cln = String(b.cln || '').trim();
+    if (!cln) return reply.code(400).send({ error: 'กรุณาระบุรหัสคลินิก' });
+
+    const rows = await query('SELECT * FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cln]);
+    if (!rows.length) return reply.code(404).send({ error: 'ไม่พบคลินิกในระบบ Slot' });
+
+    const rawTel = String(b.contact_tel ?? '').trim().slice(0, 100);
+    const contactTel = rawTel || DEFAULT_CLINIC_CONTACT_TEL;
+
+    await query(
+      `UPDATE slot_clinic
+       SET contact_tel = ?, updated_by = ?
+       WHERE BINARY cln = ?`,
+      [contactTel, request.user.dct, cln]
+    );
+
+    const updated = await query('SELECT * FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cln]);
+    return {
+      ok: true,
+      clinic: updated[0],
+      message: `บันทึกเบอร์ติดต่อคลินิก ${updated[0]?.clinic_name || cln} เรียบร้อยแล้ว`,
+    };
   });
 
   // Auto-generate slots for a clinic (or all enabled clinics)

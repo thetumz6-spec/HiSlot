@@ -13,6 +13,7 @@ const WEEKDAYS = [
 
 const PRESET_LAB_TIMES = ['06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '11:00'];
 const SLOT_SYNC_KEY = 'hislot_slot_setup_updated';
+const DEFAULT_CLINIC_CONTACT_TEL = '045-424250 ต่อ 3';
 
 function notifySlotSetupChanged(clnOrAll = 'ALL') {
   const payload = { ts: Date.now(), cln: String(clnOrAll || 'ALL') };
@@ -122,6 +123,21 @@ export async function renderSlotSetupView(container) {
         </div>
       </div>
 
+      <!-- Per-Clinic Contact Phone Card -->
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">เบอร์ติดต่อคลินิก (แสดงในใบนัด A5 และแจ้งเตือน LINE)</h3>
+          <span id="ss-tel-clinic-badge" class="tag-pill tag-sky">-</span>
+        </div>
+        <div class="card-body">
+          <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+            <input id="ss-contact-tel" type="text" maxlength="100" class="form-control" style="max-width:340px;" placeholder="045-424250 ต่อ 3" data-enter-ignore="1">
+            <button id="ss-btn-save-tel" type="button" class="btn btn-primary btn-sm">บันทึกเบอร์ติดต่อ</button>
+            <span class="text-sm text-muted">ค่าเริ่มต้น: <code>045-424250 ต่อ 3</code> (เว้นว่างแล้วบันทึกเพื่อคืนค่าเริ่มต้น)</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Manual Tabulator Table -->
       <div class="card">
         <div class="card-header">
@@ -138,6 +154,54 @@ export async function renderSlotSetupView(container) {
   attachEnterFocus(container.querySelector('#ss-root'));
   attach24hTimeInputs(container.querySelector('#ss-root'));
   const elCln = container.querySelector('#ss-cln');
+  const elContactTel = container.querySelector('#ss-contact-tel');
+  const elTelBadge = container.querySelector('#ss-tel-clinic-badge');
+  const btnSaveTel = container.querySelector('#ss-btn-save-tel');
+
+  function syncClinicContactTel() {
+    const found = clinics.find(c => c.cln === currentCln);
+    if (elTelBadge) {
+      elTelBadge.textContent = found ? `${found.cln} - ${found.clinic_name}` : (currentCln || '-');
+    }
+    if (elContactTel) {
+      elContactTel.value = (found?.contact_tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL;
+    }
+  }
+
+  async function saveClinicContactTel() {
+    if (!currentCln || !btnSaveTel || !elContactTel) return;
+    btnSaveTel.disabled = true;
+    try {
+      const res = await api('/api/slots/clinic-contact', {
+        method: 'PUT',
+        body: {
+          cln: currentCln,
+          contact_tel: elContactTel.value.trim(),
+        },
+      });
+      const updated = res.clinic;
+      if (updated) {
+        const idx = clinics.findIndex(c => c.cln === currentCln);
+        if (idx >= 0) clinics[idx] = { ...clinics[idx], ...updated };
+        elContactTel.value = (updated.contact_tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL;
+      }
+      showToast(res.message || 'บันทึกเบอร์ติดต่อคลินิกเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btnSaveTel.disabled = false;
+    }
+  }
+
+  if (btnSaveTel) btnSaveTel.onclick = saveClinicContactTel;
+  if (elContactTel) {
+    elContactTel.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveClinicContactTel();
+      }
+    };
+  }
 
   container.querySelectorAll('#ss-auto-days [data-day]').forEach(btn => {
     btn.onclick = () => {
@@ -162,6 +226,7 @@ export async function renderSlotSetupView(container) {
 
   async function loadSlots() {
     currentCln = elCln.value;
+    syncClinicContactTel();
     if (!currentCln) return;
     const res = await api(`/api/slots/setup?cln=${encodeURIComponent(currentCln)}`);
     const rows = res.slots || [];

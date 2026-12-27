@@ -6,6 +6,7 @@ import { sendAppointmentMorpromNotify } from '../services/morprom-notify.js';
 import { resolveDctNameMap } from '../utils/dct-resolver.js';
 import { writeOappLog, extractClientIp, detectItemTypeFromOappCln } from '../utils/oapp-logger.js';
 import {
+  DEFAULT_CLINIC_CONTACT_TEL,
   encodeClinicForOapp,
   getOappMatchCodesForClinic,
   encodeLabForOapp,
@@ -787,7 +788,7 @@ export default async function oappRoutes(fastify) {
                WHERE p.hn = ? LIMIT 1`,
               [hn]
             ),
-            query('SELECT clinic_name FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cln]),
+            query('SELECT clinic_name, contact_tel FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cln]),
             query('SELECT hi_hsp_nm, tel FROM setup LIMIT 1'),
           ]);
           const pt = ptRows[0];
@@ -795,6 +796,7 @@ export default async function oappRoutes(fastify) {
           const dctMap = await resolveDctNameMap([dctValue]);
           const dctInfo = dctMap.get(String(dctValue || '').trim());
           const hospRow = hospRows[0] || {};
+          const clinicContactTel = String(clnRows[0]?.contact_tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL;
           const res = await sendAppointmentMorpromNotify({
             cid: pt.pop_id,
             hn,
@@ -805,7 +807,7 @@ export default async function oappRoutes(fastify) {
             hospName: hospRow.hi_hsp_nm
               ? `โรงพยาบาล${String(hospRow.hi_hsp_nm).replace(/^โรงพยาบาล/, '').trim()}`
               : config.morprom.hospName,
-            tel: (hospRow.tel || '045-424250-3').split(/fax/i)[0].trim(),
+            tel: clinicContactTel,
             isSlot: !skipMainClinic && Boolean(slotId),
             fudate,
             futime: futimeInt,
@@ -1012,6 +1014,7 @@ export default async function oappRoutes(fastify) {
         clinicCode: clinicRows[0]?.cln || ap.oapp_cln,
         oappCln: ap.oapp_cln,
         clinicName,
+        contactTel: String(clinicRows[0]?.contact_tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL,
         dct: ap.dct || '',
         doctorName: dctInfo.doctorName,
         recorderName: dctInfo.recorderName,
@@ -1121,6 +1124,7 @@ export default async function oappRoutes(fastify) {
       },
       pages: [{
         clinicName,
+        contactTel: String(clinicRows[0]?.contact_tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL,
         fudate: ap.fudate,
         isSlot: Boolean(ap.slot_id && Number(ap.slot_id) > 0),
         slotLabel: slot?.slot_label || '',

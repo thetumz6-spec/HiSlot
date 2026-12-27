@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ROOT_DIR } from '../config/env.js';
 import { getPool } from './pool.js';
 import {
+  DEFAULT_CLINIC_CONTACT_TEL,
   DEFAULT_SLOT_CLINICS,
   DEFAULT_CLINIC_SLOTS,
   encodeClinicForOapp,
@@ -25,6 +26,30 @@ export async function ensureSlotTablesAndSeed(logger = console) {
 
   for (const stmt of statements) {
     await pool.query(stmt);
+  }
+
+  // Ensure slot_clinic.contact_tel column exists on existing installations
+  try {
+    const [telColRows] = await pool.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = 'slot_clinic'
+         AND COLUMN_NAME = 'contact_tel'
+       LIMIT 1`
+    );
+    if (telColRows.length === 0) {
+      await pool.query(
+        `ALTER TABLE slot_clinic
+         ADD COLUMN contact_tel VARCHAR(100) NOT NULL DEFAULT ?
+         COMMENT 'เบอร์ติดต่อคลินิก (แสดงในใบนัดและแจ้งเตือน)'
+         AFTER clinic_name`,
+        [DEFAULT_CLINIC_CONTACT_TEL]
+      );
+      logger.info?.('[HiSlot] Added contact_tel column to hi.slot_clinic');
+    }
+  } catch (err) {
+    logger.warn?.(`[HiSlot] Skipped slot_clinic.contact_tel migration: ${err.message}`);
   }
 
   // Seed default 9 clinics into hi.slot_clinic if empty

@@ -133,7 +133,7 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
   const doctorName = payload.doctorName || '';
   const isSlot = Boolean(payload.isSlot);
   const fudateText = formatThaiFullDayDate(payload.fudate);
-  const telText = payload.tel || '045-424250-3';
+  const telText = payload.tel || '045-424250 ต่อ 3';
 
   // Determine earliest arrival time & step list (LAB -> X-RAY -> Clinic)
   const steps = [];

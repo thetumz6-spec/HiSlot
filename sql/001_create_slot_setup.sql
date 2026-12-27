@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS hi.slot_clinic (
   cln             VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'รหัสคลินิกจาก hi.cln (Case-Sensitive)',
   oapp_cln_code   VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'รหัสที่บันทึกลง hi.oapp.cln (0-9 ใช้ 1 หลัก, อื่นๆ ใช้ 5 หลัก)',
   clinic_name     VARCHAR(120) NOT NULL COMMENT 'ชื่อคลินิกแสดงผล',
+  contact_tel     VARCHAR(100) NOT NULL DEFAULT '045-424250 ต่อ 3' COMMENT 'เบอร์ติดต่อคลินิก (แสดงในใบนัดและแจ้งเตือน)',
   sort_order      INT(11) NOT NULL DEFAULT 100,
   is_active       TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=เปิดใช้ระบบ Slot, 0=ปิด',
   updated_by      VARCHAR(10) DEFAULT NULL,

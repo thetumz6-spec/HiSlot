@@ -2,7 +2,7 @@ import { config, updateEnvValues } from '../config/env.js';
 import { query, rebuildPool, testHisConnection } from '../db/pool.js';
 import { ensureSlotTablesAndSeed, seedDefaultSlotsForClinic } from '../db/migrations.js';
 import { requireAuth, requireAdmin, requireSuperAdmin, isSuperAdminUser } from '../plugins/auth.js';
-import { encodeClinicForOapp, getTodayYmd, toYmd, intToTimeStr, sanitizeTis620Text } from '../utils/hi-rules.js';
+import { DEFAULT_CLINIC_CONTACT_TEL, encodeClinicForOapp, getTodayYmd, toYmd, intToTimeStr, sanitizeTis620Text } from '../utils/hi-rules.js';
 import { sendAppointmentMorpromNotify, clearMorpromTokenCache } from '../services/morprom-notify.js';
 
 export default async function settingsRoutes(fastify) {
@@ -420,17 +420,19 @@ export default async function settingsRoutes(fastify) {
 
     const oappClnCode = encodeClinicForOapp(cln);
     const sortOrder = Number(b.sort_order || 50);
+    const contactTel = String(b.contact_tel || '').trim().slice(0, 100) || DEFAULT_CLINIC_CONTACT_TEL;
 
     await query(
-      `INSERT INTO slot_clinic (cln, oapp_cln_code, clinic_name, sort_order, is_active, updated_by)
-       VALUES (?, ?, ?, ?, 1, ?)
+      `INSERT INTO slot_clinic (cln, oapp_cln_code, clinic_name, contact_tel, sort_order, is_active, updated_by)
+       VALUES (?, ?, ?, ?, ?, 1, ?)
        ON DUPLICATE KEY UPDATE
          clinic_name = VALUES(clinic_name),
          oapp_cln_code = VALUES(oapp_cln_code),
+         contact_tel = COALESCE(NULLIF(TRIM(VALUES(contact_tel)), ''), contact_tel),
          sort_order = VALUES(sort_order),
          is_active = 1,
          updated_by = VALUES(updated_by)`,
-      [cln, oappClnCode, clinicName, sortOrder, request.user.dct]
+      [cln, oappClnCode, clinicName, contactTel, sortOrder, request.user.dct]
     );
 
     // Ensure default 09:00-14:00 slots exist for this clinic
@@ -450,11 +452,15 @@ export default async function settingsRoutes(fastify) {
     if (!rows.length) return reply.code(404).send({ error: 'ไม่พบคลินิกในระบบ Slot' });
 
     const cur = rows[0];
+    const nextContactTel = b.contact_tel !== undefined
+      ? (String(b.contact_tel || '').trim().slice(0, 100) || DEFAULT_CLINIC_CONTACT_TEL)
+      : (String(cur.contact_tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL);
     await query(
-      `UPDATE slot_clinic SET clinic_name = ?, sort_order = ?, is_active = ?, updated_by = ?
+      `UPDATE slot_clinic SET clinic_name = ?, contact_tel = ?, sort_order = ?, is_active = ?, updated_by = ?
        WHERE BINARY cln = ?`,
       [
         String(b.clinic_name ?? cur.clinic_name).trim(),
+        nextContactTel,
         Number(b.sort_order ?? cur.sort_order),
         b.is_active !== undefined ? (b.is_active ? 1 : 0) : cur.is_active,
         request.user.dct,
