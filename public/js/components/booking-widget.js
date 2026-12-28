@@ -4550,7 +4550,7 @@ export async function mountBookingWidget(container, options = {}) {
       columns: [
         {
           title: '',
-          field: '_curClnStar',
+          field: '_curClnMatch',
           width: 30,
           minWidth: 28,
           hozAlign: 'center',
@@ -4562,7 +4562,7 @@ export async function mountBookingWidget(container, options = {}) {
             const d = c.getRow().getData();
             if (!isRowInCurrentClinic(d)) return '';
             const curName = getCurrentClinicShortName();
-            return `<span class="appt-cur-cln-star" title="ตรงกับคลินิกที่เลือก (${escapeHtml(curName)})" aria-label="คลินิกที่เลือก" style="display:inline-flex; align-items:center; justify-content:center; color:#f59e0b;"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="#d97706" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>`;
+            return `<span class="appt-cur-cln-mark" title="คลินิกตรงกับที่เลือกด้านบน (${escapeHtml(curName)})" aria-label="คลินิกตรงกับที่เลือก" style="display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:999px; background:#15803d; color:#ffffff; box-shadow:0 1px 2px rgba(20,83,45,0.28);"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg></span>`;
           },
         },
         {
@@ -4590,7 +4590,8 @@ export async function mountBookingWidget(container, options = {}) {
             const d = c.getRow().getData();
             const name = d.clinicName || d.cln || '-';
             const full = `${name} (${d.cln})`;
-            return `<span class="cell-ellipsis" title="${escapeHtml(full)}"><strong>${escapeHtml(name)}</strong> <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(d.cln)})</span></span>`;
+            const isCurCln = Boolean(String(elCln.value || '').trim()) && isRowInCurrentClinic(d);
+            return `<span class="cell-ellipsis" title="${escapeHtml(full)}"><strong${isCurCln ? ' style="color:#14532d;"' : ''}>${escapeHtml(name)}</strong> <span class="text-muted font-mono" style="font-size:0.74rem;">(${escapeHtml(d.cln)})</span></span>`;
           },
         },
         {
