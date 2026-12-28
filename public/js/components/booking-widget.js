@@ -506,7 +506,7 @@ export async function mountBookingWidget(container, options = {}) {
           <!-- COL 3 (50%): LAB / X-RAY ENTRY + CLINIC NOTE + BASKET + SAVE & PRINT -->
           <div class="cockpit-col-right">
             <div class="card cockpit-order-card" id="bw-order-card" style="position:relative;">
-              <div id="bw-order-lock-overlay" class="${hasPassedPatient ? 'hidden' : ''}" style="position:absolute; inset:0; z-index:25; background:rgba(248,250,252,0.88); backdrop-filter:blur(2px); border-radius:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0.65rem; padding:1.5rem; text-align:center;">
+              <div id="bw-order-lock-overlay" class="${hasPassedPatient ? 'hidden' : ''}" style="position:absolute; inset:0; z-index:25; background:rgba(248,250,252,0.88); backdrop-filter:blur(2px); border-radius:inherit; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:0.65rem; padding:2rem 1.5rem 1.5rem; text-align:center;">
                 <div style="width:52px; height:52px; border-radius:50%; background:#e0f2fe; color:#0284c7; display:flex; align-items:center; justify-content:center;">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
