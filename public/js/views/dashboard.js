@@ -282,7 +282,8 @@ export async function renderDashboardView(container, appCtx) {
       layout: 'fitDataFill',
       pagination: 'local',
       paginationSize: 25,
-      paginationSizeSelector: [25, 50, 100],
+      paginationSizeSelector: [10, 25, 50, 100],
+      paginationCounter: 'rows',
       placeholder: 'ไม่พบรายการนัดต่อเนื่องในวันที่เลือก',
       columnDefaults: {
         vertAlign: 'middle',

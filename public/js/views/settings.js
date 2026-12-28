@@ -875,7 +875,9 @@ export async function renderSettingsView(container, appCtx) {
           data: res.clinics,
           layout: 'fitDataFill',
           pagination: 'local',
-          paginationSize: 15,
+          paginationSize: 25,
+          paginationSizeSelector: [10, 25, 50, 100],
+          paginationCounter: 'rows',
           columnDefaults: { vertAlign: 'middle', resizable: true },
           columns: [
             { title: 'cln', field: 'cln', headerFilter: 'input' },
@@ -907,7 +909,9 @@ export async function renderSettingsView(container, appCtx) {
           data: res.appointments,
           layout: 'fitDataFill',
           pagination: 'local',
-          paginationSize: 15,
+          paginationSize: 25,
+          paginationSizeSelector: [10, 25, 50, 100],
+          paginationCounter: 'rows',
           columnDefaults: { vertAlign: 'middle', resizable: true },
           columns: [
             { title: 'ID', field: 'id' },
@@ -956,7 +960,9 @@ export async function renderSettingsView(container, appCtx) {
         data: res.logs,
         layout: 'fitDataFill',
         pagination: 'local',
-        paginationSize: 20,
+        paginationSize: 25,
+        paginationSizeSelector: [10, 25, 50, 100],
+        paginationCounter: 'rows',
         placeholder: 'ยังไม่มีประวัติการทำรายการ',
         columnDefaults: { vertAlign: 'middle', resizable: true },
         columns: [
