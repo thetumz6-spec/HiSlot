@@ -197,18 +197,31 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
   const heroTimeLabel = regTime ? 'มาลงทะเบียน' : (steps.length > 1 ? 'เวลานัดหมายแรก' : 'เวลานัดหมาย');
   const heroTimeDisplay = regTime ? `${regTime} น.` : (steps[0]?.time || mainTimeStr);
 
-  // Append clinic 0 (รายละเอียดเพิ่มเติม / อื่นๆ) after calculating earliest arrival time
-  const clinic0Notes = Array.isArray(payload.notes)
-    ? payload.notes.map(n => String(n?.dscrptn || n?.name || n || '').trim()).filter(Boolean)
+  // Append clinic 0 (เพิ่มเติม) after calculating earliest arrival time
+  const clinic0Items = Array.isArray(payload.notes)
+    ? payload.notes
+        .map(n => ({
+          text: String(n?.dscrptn || n?.name || (typeof n === 'string' ? n : '')).trim(),
+          time: String(n?.time || '').trim(),
+        }))
+        .filter(n => n.text)
     : [];
-  if (clinic0Notes.length > 0) {
-    steps.push({
-      sort: 99999,
-      rawTime: '',
-      time: 'คลินิก 0',
-      label: `รายละเอียดเพิ่มเติม: ${clinic0Notes.join(' / ')}`,
-      color: '#0369a1',
-    });
+  const clinic0Notes = clinic0Items.map(n => n.text);
+  if (clinic0Items.length > 0) {
+    const byTime = new Map();
+    for (const item of clinic0Items) {
+      if (!byTime.has(item.time)) byTime.set(item.time, []);
+      byTime.get(item.time).push(item.text);
+    }
+    for (const [t, texts] of byTime.entries()) {
+      steps.push({
+        sort: 99999,
+        rawTime: '',
+        time: t ? `${t} น.` : 'เพิ่มเติม',
+        label: `เพิ่มเติม: ${texts.join(' / ')}`,
+        color: '#0369a1',
+      });
+    }
   }
 
   const descAll = `${payload.dscrptn || ''} ${clinic0Notes.join(' ')} ${payload.printInstruction || ''}`;

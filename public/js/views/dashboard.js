@@ -331,8 +331,8 @@ export async function renderDashboardView(container, appCtx) {
             if (d.xrays?.length) parts.push(`<span class="badge badge-indigo">XRAY ${escapeHtml(d.xrayTime || '')} (${d.xrays.length})</span>`);
             if (d.prcds?.length) parts.push(`<span class="badge badge-violet">หัตถการ (${d.prcds.length})</span>`);
             if (d.clinic0Notes?.length) {
-              const tip = `คลินิก 0 (${d.clinic0Notes.length}): ${d.clinic0Notes.join(' / ')}`;
-              parts.push(`<span class="badge badge-primary" title="${escapeHtml(tip)}">คลินิก 0 (${d.clinic0Notes.length})</span>`);
+              const tip = `เพิ่มเติม (${d.clinic0Notes.length}): ${d.clinic0Notes.join(' / ')}`;
+              parts.push(`<span class="badge badge-primary" title="${escapeHtml(tip)}">เพิ่มเติม (${d.clinic0Notes.length})</span>`);
             }
             return parts.length ? parts.join(' ') : '<span class="text-muted">-</span>';
           },
@@ -344,7 +344,7 @@ export async function renderDashboardView(container, appCtx) {
             const d = c.getRow().getData();
             const mainDesc = String(c.getValue() || '').trim();
             const notes0 = Array.isArray(d.clinic0Notes) ? d.clinic0Notes.filter(Boolean) : [];
-            const combined = [mainDesc, ...notes0.map(n => `[คลินิก 0] ${n}`)].filter(Boolean).join(' • ');
+            const combined = [mainDesc, ...notes0.map(n => `[เพิ่มเติม] ${n}`)].filter(Boolean).join(' • ');
             return `<span class="cell-ellipsis" title="${escapeHtml(combined || '')}">${escapeHtml(combined || '-')}</span>`;
           },
         },

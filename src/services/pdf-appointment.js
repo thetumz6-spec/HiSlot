@@ -273,24 +273,29 @@ function buildChronologicalSteps(page) {
     });
   }
 
-  // Clinic 0 (รายละเอียดเพิ่มเติม / อื่นๆ)
+  // Clinic 0 (เพิ่มเติม) — grouped by time so each note shows its time
   if (page.notes && page.notes.length > 0) {
-    const clinic0Label = String(page.notes[0]?.clinicName || '').trim() || 'รายละเอียดเพิ่มเติม / อื่นๆ';
-    const noteDetails = page.notes
-      .map(n => String(n.dscrptn || n.name || '').trim())
-      .filter(Boolean);
-    steps.push({
-      kind: 'NOTE0',
-      rawTime: '',
-      sortTime: 99999,
-      tie: 4,
-      timeText: 'คลินิก 0',
-      badgeBg: '#e0f2fe',
-      badgeBorder: '#0284c7',
-      badgeColor: '#0369a1',
-      title: clinic0Label.includes('คลินิก 0') ? clinic0Label : `รายละเอียดเพิ่มเติม (${clinic0Label})`,
-      detail: noteDetails.length ? noteDetails.join('\n') : clinic0Label,
-    });
+    const byTime = new Map();
+    for (const n of page.notes) {
+      const t = String(n.time || '').trim();
+      const detail = String(n.dscrptn || n.name || '').trim();
+      if (!byTime.has(t)) byTime.set(t, []);
+      if (detail) byTime.get(t).push(detail);
+    }
+    for (const [t, details] of byTime.entries()) {
+      steps.push({
+        kind: 'NOTE0',
+        rawTime: '',
+        sortTime: 99999,
+        tie: 4,
+        timeText: t ? `${t} น.` : 'เพิ่มเติม',
+        badgeBg: '#e0f2fe',
+        badgeBorder: '#0284c7',
+        badgeColor: '#0369a1',
+        title: 'เพิ่มเติม',
+        detail: details.length ? details.join('\n') : 'รายละเอียดเพิ่มเติม',
+      });
+    }
   }
 
   steps.sort((a, b) => (a.sortTime - b.sortTime) || (a.tie - b.tie));

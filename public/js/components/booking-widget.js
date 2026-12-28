@@ -2856,11 +2856,11 @@ export async function mountBookingWidget(container, options = {}) {
             if (p.xrayCount) badges.push(`<span class="badge badge-indigo">XR ${p.xrayCount}</span>`);
             if (p.prcdCount) badges.push(`<span class="badge badge-violet">หัตถการ ${p.prcdCount}</span>`);
             if (p.clinic0Notes?.length) {
-              badges.push(`<span class="badge badge-primary" title="${escapeHtml(`คลินิก 0: ${p.clinic0Notes.join(' / ')}`)}">คลินิก 0 (${p.clinic0Notes.length})</span>`);
+              badges.push(`<span class="badge badge-primary" title="${escapeHtml(`เพิ่มเติม: ${p.clinic0Notes.join(' / ')}`)}">เพิ่มเติม (${p.clinic0Notes.length})</span>`);
             }
             const noteDisplay = [
               String(p.dscrptn || '').trim(),
-              ...(p.clinic0Notes || []).map(n => `[คลินิก 0] ${n}`),
+              ...(p.clinic0Notes || []).map(n => `[เพิ่มเติม] ${n}`),
             ].filter(Boolean).join(' • ');
             const statusText = p.fuok === 1
               ? '<span class="badge badge-neutral">มาตามนัด</span>'
