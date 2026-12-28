@@ -646,6 +646,67 @@ a { color: var(--primary); text-decoration: none; }
 .dash-top-card {
   margin-bottom: 0;
   flex-shrink: 0;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+  border-color: #1e3a5f;
+  color: #f8fafc;
+}
+
+.dash-top-card .form-label {
+  color: #e2e8f0;
+}
+
+.dash-date-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.dash-date-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 31px;
+  padding: 0 0.45rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.dash-date-arrow:hover {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+
+.dash-top-card .dash-kpi-chip {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.dash-top-card .workday-pill {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #0f172a;
+}
+
+.dash-top-card .workday-pill:hover {
+  background: #ffffff;
+  border-color: #7dd3fc;
+  box-shadow: 0 3px 10px rgba(56, 189, 248, 0.28);
+}
+
+.dash-top-card .workday-pill.active {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0c4a6e;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
 }
 
 .dash-top-body {

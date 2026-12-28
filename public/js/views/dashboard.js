@@ -22,7 +22,11 @@ export async function renderDashboardView(container, appCtx) {
           <div class="dash-toolbar-row">
             <div class="dash-toolbar-left">
               <label class="form-label" style="margin:0; white-space:nowrap;">วันที่นัด:</label>
-              <input id="dash-date" type="text" data-thai-date class="form-control form-control-sm" style="width:138px;">
+              <div class="dash-date-nav">
+                <button type="button" id="dash-date-prev" class="btn btn-sm dash-date-arrow" title="วันก่อนหน้า (←)" aria-label="วันก่อนหน้า">&lsaquo;</button>
+                <input id="dash-date" type="text" data-thai-date class="form-control form-control-sm" style="width:138px;">
+                <button type="button" id="dash-date-next" class="btn btn-sm dash-date-arrow" title="วันถัดไป (→)" aria-label="วันถัดไป">&rsaquo;</button>
+              </div>
               <select id="dash-cln" class="form-select form-select-sm" style="width:210px;"></select>
               <select id="dash-mode" class="form-select form-select-sm" style="width:225px;">
                 <option value="slot_only">เฉพาะนัด Slot ต่อเนื่อง (ยังไม่มา: fuok=0)</option>
@@ -126,7 +130,7 @@ export async function renderDashboardView(container, appCtx) {
         const normalCnt = Number(w.normalCount || 0);
         const slotCnt = Number(w.slotCount || 0);
         return `
-        <div class="workday-pill ${w.date === data.date ? 'active' : ''}" data-wd="${w.date}" title="คิวปกติ ${normalCnt.toLocaleString()} / คิว Slot ${slotCnt.toLocaleString()}">
+        <div class="workday-pill ${w.date === data.date ? 'active' : ''}" data-wd="${w.date}" tabindex="0" title="คิวปกติ ${normalCnt.toLocaleString()} / คิว Slot ${slotCnt.toLocaleString()} (ใช้ปุ่ม ←/→ เปลี่ยนวันได้)">
           <div class="wd-dow">${getDayShort(w.date)}</div>
           <div class="wd-date">${formatThaiDate(w.date).replace(/ \d{4}$/, '')}</div>
           <div class="wd-counts">
@@ -139,9 +143,14 @@ export async function renderDashboardView(container, appCtx) {
       wdWrap.querySelectorAll('[data-wd]').forEach(p => {
         p.onclick = () => {
           state.date = p.dataset.wd;
+          state.filterSlotId = null;
           loadDashboard();
         };
       });
+      const activePill = wdWrap.querySelector('.workday-pill.active');
+      if (activePill) {
+        activePill.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      }
 
       // Holiday warning banner
       const holBanner = container.querySelector('#dash-holiday-banner');
@@ -490,8 +499,38 @@ export async function renderDashboardView(container, appCtx) {
     };
   }
 
+  function shiftDashDate(deltaDays) {
+    const baseStr = String(state.date || elDate.value || '').slice(0, 10);
+    const m = baseStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const dt = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+    dt.setDate(dt.getDate() + deltaDays);
+    const nextYmd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    state.date = nextYmd;
+    state.filterSlotId = null;
+    elDate.value = nextYmd;
+    loadDashboard();
+  }
+
   // Event bindings
   elDate.onchange = () => { state.date = elDate.value; state.filterSlotId = null; loadDashboard(); };
+  container.querySelector('#dash-date-prev').onclick = () => shiftDashDate(-1);
+  container.querySelector('#dash-date-next').onclick = () => shiftDashDate(1);
+
+  const dashRoot = container.querySelector('#dash-root');
+  const onDashArrowKey = (e) => {
+    if (!dashRoot || !dashRoot.isConnected) {
+      document.removeEventListener('keydown', onDashArrowKey);
+      return;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (document.querySelector('.modal-backdrop, .tdp-popover')) return;
+    const tag = (document.activeElement?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    shiftDashDate(e.key === 'ArrowLeft' ? -1 : 1);
+  };
+  document.addEventListener('keydown', onDashArrowKey);
   elCln.onchange = () => {
     state.cln = elCln.value;
     state.filterSlotId = null;

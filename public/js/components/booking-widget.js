@@ -243,6 +243,8 @@ export async function mountBookingWidget(container, options = {}) {
     calData: null,
     availability: null,
     dayPatients: [],
+    dayPtsPage: 1,
+    dayPtsPageSize: 25,
     filterSlotId: null, // null = แสดงนัดทั้งหมด (default); number = เฉพาะรายชื่อใน Slot ที่คลิก
     showDayPatients: true,
     selectedSlot: null,
@@ -448,6 +450,7 @@ export async function mountBookingWidget(container, options = {}) {
                   </div>
                 </div>
                 <div id="bw-day-pts-body" class="cockpit-table-scroll"></div>
+                <div id="bw-day-pts-pager" class="hidden" style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; padding:0.4rem 0.65rem; border-top:1px solid var(--border); background:#f8fafc; font-size:0.78rem; flex-shrink:0;"></div>
               </div>
 
               <!-- Panel 2: Daily Clinic Appointment Summary -->
@@ -2989,6 +2992,7 @@ export async function mountBookingWidget(container, options = {}) {
     }
 
     const body = root.querySelector('#bw-day-pts-body');
+    const pager = root.querySelector('#bw-day-pts-pager');
     body.classList.toggle('hidden', !state.showDayPatients);
     root.querySelector('#bw-toggle-day-pts').textContent = state.showDayPatients ? 'ซ่อน' : `แสดง (${list.length})`;
 
@@ -2998,8 +3002,22 @@ export async function mountBookingWidget(container, options = {}) {
           ? `ยังไม่มีผู้ป่วยใน Slot ${escapeHtml(activeSlotLabel)} (กด "แสดงนัด Slot ทั้งหมด" เพื่อดูรายการรวมทั้งหมด)`
           : 'ยังไม่มีผู้ป่วยนัดผ่านระบบ Slot ในคลินิกนี้ของวันที่เลือก'
       }</div>`;
+      if (pager) {
+        pager.classList.add('hidden');
+        pager.style.display = 'none';
+        pager.innerHTML = '';
+      }
       return;
     }
+
+    const pageSize = Number(state.dayPtsPageSize) || 25;
+    const totalItems = list.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    if (state.dayPtsPage > totalPages) state.dayPtsPage = totalPages;
+    if (state.dayPtsPage < 1) state.dayPtsPage = 1;
+    const startIdx = (state.dayPtsPage - 1) * pageSize;
+    const endIdx = Math.min(startIdx + pageSize, totalItems);
+    const pageList = list.slice(startIdx, endIdx);
 
     body.innerHTML = `
       <table class="day-patients-table">
@@ -3015,7 +3033,7 @@ export async function mountBookingWidget(container, options = {}) {
           </tr>
         </thead>
         <tbody>
-          ${list.map(p => {
+          ${pageList.map(p => {
             const isCurrentPt = state.patient && Number(p.hn) === Number(state.patient.hn);
             const rowCls = getAppointmentRowClass(p);
             const isPastDay = isPastAppointmentDate(p.fudate || state.selectedDate);
@@ -3174,17 +3192,79 @@ export async function mountBookingWidget(container, options = {}) {
         }
       };
     });
+    if (pager) {
+      const showPager = state.showDayPatients && totalItems > 0;
+      pager.classList.toggle('hidden', !showPager);
+      pager.style.display = showPager ? 'flex' : 'none';
+      if (showPager) {
+        const curPage = state.dayPtsPage;
+        const maxPageBtns = 5;
+        let pStart = Math.max(1, curPage - Math.floor(maxPageBtns / 2));
+        let pEnd = Math.min(totalPages, pStart + maxPageBtns - 1);
+        if (pEnd - pStart + 1 < maxPageBtns) {
+          pStart = Math.max(1, pEnd - maxPageBtns + 1);
+        }
+        const pageBtns = [];
+        for (let pg = pStart; pg <= pEnd; pg++) {
+          pageBtns.push(`<button type="button" class="btn btn-sm ${pg === curPage ? 'btn-primary' : 'btn-outline'}" data-dp-page="${pg}" style="min-width:28px; padding:0.15rem 0.45rem; font-size:0.76rem;">${pg}</button>`);
+        }
+        const sizeOpts = [10, 25, 50, 100];
+        pager.innerHTML = `
+          <div class="text-muted" style="white-space:nowrap;">
+            แสดง <strong>${startIdx + 1}-${endIdx}</strong> จาก <strong>${totalItems}</strong> รายการ
+          </div>
+          <div class="flex items-center gap-2" style="flex-wrap:wrap; margin-left:auto;">
+            <label class="flex items-center gap-1 text-muted" style="margin:0; white-space:nowrap;">
+              <span>แสดง</span>
+              <select id="bw-day-pts-pagesize" class="form-select" style="width:auto; padding:0.14rem 1.5rem 0.14rem 0.45rem; font-size:0.76rem; height:auto;">
+                ${sizeOpts.map(sz => `<option value="${sz}" ${sz === pageSize ? 'selected' : ''}>${sz}</option>`).join('')}
+              </select>
+              <span>รายการ/หน้า</span>
+            </label>
+            <div class="flex items-center gap-1">
+              <button type="button" class="btn btn-sm btn-outline" data-dp-page="1" ${curPage <= 1 ? 'disabled' : ''} title="หน้าแรก" style="padding:0.15rem 0.4rem; font-size:0.76rem;">&laquo;</button>
+              <button type="button" class="btn btn-sm btn-outline" data-dp-page="${curPage - 1}" ${curPage <= 1 ? 'disabled' : ''} title="หน้าก่อนหน้า" style="padding:0.15rem 0.45rem; font-size:0.76rem;">&lsaquo;</button>
+              ${pageBtns.join('')}
+              <button type="button" class="btn btn-sm btn-outline" data-dp-page="${curPage + 1}" ${curPage >= totalPages ? 'disabled' : ''} title="หน้าถัดไป" style="padding:0.15rem 0.45rem; font-size:0.76rem;">&rsaquo;</button>
+              <button type="button" class="btn btn-sm btn-outline" data-dp-page="${totalPages}" ${curPage >= totalPages ? 'disabled' : ''} title="หน้าสุดท้าย" style="padding:0.15rem 0.4rem; font-size:0.76rem;">&raquo;</button>
+            </div>
+          </div>
+        `;
+        const sizeSel = pager.querySelector('#bw-day-pts-pagesize');
+        if (sizeSel) {
+          sizeSel.onchange = () => {
+            state.dayPtsPageSize = Number(sizeSel.value) || 25;
+            state.dayPtsPage = 1;
+            renderDayPatientsList();
+            body.scrollTop = 0;
+          };
+        }
+        pager.querySelectorAll('[data-dp-page]').forEach(btn => {
+          btn.onclick = () => {
+            const nextP = Number(btn.dataset.dpPage);
+            if (!nextP || nextP === state.dayPtsPage || nextP < 1 || nextP > totalPages) return;
+            state.dayPtsPage = nextP;
+            renderDayPatientsList();
+            body.scrollTop = 0;
+          };
+        });
+      }
+    }
   }
 
   elBtnShowAll.onclick = () => {
     state.filterSlotId = null;
+    state.dayPtsPage = 1;
     renderDayPatientsList();
   };
   root.querySelector('#bw-toggle-day-pts').onclick = () => {
     state.showDayPatients = !state.showDayPatients;
     renderDayPatientsList();
   };
-  elDayPtsFilter.oninput = renderDayPatientsList;
+  elDayPtsFilter.oninput = () => {
+    state.dayPtsPage = 1;
+    renderDayPatientsList();
+  };
 
   function renderSlotCards(slots) {
     const grid = root.querySelector('#bw-slot-grid');
