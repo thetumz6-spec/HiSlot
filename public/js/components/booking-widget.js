@@ -260,6 +260,7 @@ export async function mountBookingWidget(container, options = {}) {
     labRoutinesCache: null,
     userEditedDesc: false,
     upcomingTable: null,
+    upcomingPageSize: 25,
     upcomingScope: 'all', // 'all' | 'clinic'
     upcomingTimeRange: 'past3m', // 'upcoming' | 'past3m'
     dayViewMode: getSavedDayViewMode(), // 'all' | 'slot_only'
@@ -286,7 +287,7 @@ export async function mountBookingWidget(container, options = {}) {
             <div class="grid grid-3" style="align-items:end; gap:0.55rem;">
               <div class="form-group">
                 <label class="form-label">HN ผู้ป่วย</label>
-                <input id="bw-hn" class="form-control font-mono" placeholder="กรอก HN เช่น 533283" value="${escapeHtml(initialHn)}" data-enter-trigger="#bw-btn-lookup" autocomplete="off">
+                <input id="bw-hn" class="form-control font-mono" placeholder="กรอก HN" value="${escapeHtml(initialHn)}" data-enter-trigger="#bw-btn-lookup" autocomplete="off">
               </div>
               <div class="form-group">
                 <label class="form-label">VN</label>
@@ -501,7 +502,18 @@ export async function mountBookingWidget(container, options = {}) {
 
           <!-- COL 3 (50%): LAB / X-RAY ENTRY + CLINIC NOTE + BASKET + SAVE & PRINT -->
           <div class="cockpit-col-right">
-            <div class="card cockpit-order-card">
+            <div class="card cockpit-order-card" id="bw-order-card" style="position:relative;">
+              <div id="bw-order-lock-overlay" class="${hasPassedPatient ? 'hidden' : ''}" style="position:absolute; inset:0; z-index:25; background:rgba(248,250,252,0.88); backdrop-filter:blur(2px); border-radius:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0.65rem; padding:1.5rem; text-align:center;">
+                <div style="width:52px; height:52px; border-radius:50%; background:#e0f2fe; color:#0284c7; display:flex; align-items:center; justify-content:center;">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                  </svg>
+                </div>
+                <div style="font-size:1.02rem; font-weight:800; color:#0f172a;">กรุณากรอกและค้นหา HN ผู้ป่วยก่อน</div>
+                <div class="text-sm text-muted" style="max-width:300px;">ระบบจะเปิดฟอร์มเพิ่มนัด (F9) เมื่อระบุและค้นหาข้อมูลผู้ป่วยเรียบร้อยแล้ว</div>
+                <button type="button" id="bw-btn-focus-hn" class="btn btn-primary btn-sm" style="margin-top:0.2rem;">ไปที่ช่องกรอก HN</button>
+              </div>
               <div class="card-header cockpit-card-head">
                 <h3 class="card-title" id="bw-sec3-title">เพิ่มนัด (F9) [LAB (7) / X-RAY (8)]</h3>
                 <div class="flex items-center gap-2" style="margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
@@ -1816,10 +1828,48 @@ export async function mountBookingWidget(container, options = {}) {
     });
   }
 
+  function syncOrderFormLockState() {
+    const locked = !Boolean(state.patient?.hn);
+    const overlay = root.querySelector('#bw-order-lock-overlay');
+    if (overlay) {
+      overlay.classList.toggle('hidden', !locked);
+      overlay.style.display = locked ? 'flex' : 'none';
+    }
+    elOtherCln.disabled = locked;
+    elOtherSub.disabled = locked || !state.entryClinic;
+    elOtherDetail.disabled = locked;
+    elOtherTime.disabled = locked;
+    elDesc.disabled = locked;
+    const lockIds = ['#bw-btn-add-item', '#bw-btn-lab-routine', '#bw-btn-reset', '#bw-btn-save-print', '#bw-chk-print-after'];
+    for (const sel of lockIds) {
+      const el = root.querySelector(sel);
+      if (el) el.disabled = locked;
+    }
+  }
+
+  const btnFocusHn = root.querySelector('#bw-btn-focus-hn');
+  if (btnFocusHn) {
+    btnFocusHn.onclick = () => {
+      if (!lockHn && elHn) {
+        elHn.focus();
+        elHn.select();
+      }
+    };
+  }
+  syncOrderFormLockState();
+
   root.querySelector('#bw-btn-add-item').onclick = addEntryToBasket;
   root.querySelector('#bw-btn-lab-routine').onclick = () => openLabRoutineModal();
 
   function focusOtherClinicInput() {
+    if (!state.patient?.hn) {
+      showToast('กรุณากรอกและค้นหา HN ผู้ป่วยก่อนเปิดฟอร์มเพิ่มนัด (F9)', 'warning');
+      if (!lockHn && elHn) {
+        elHn.focus();
+        elHn.select();
+      }
+      return;
+    }
     elOtherCln.focus();
     if (elOtherCln.value) elOtherCln.select();
   }
@@ -1938,6 +1988,14 @@ export async function mountBookingWidget(container, options = {}) {
 
   // ================= LAB ROUTINE PICKER MODAL (rtnlfu/rtnlfudt + rtnl/rtnldt) =================
   async function openLabRoutineModal() {
+    if (!state.patient?.hn) {
+      showToast('กรุณากรอกและค้นหา HN ผู้ป่วยก่อนเปิดฟอร์มเพิ่มนัด (F9)', 'warning');
+      if (!lockHn && elHn) {
+        elHn.focus();
+        elHn.select();
+      }
+      return;
+    }
     document.querySelectorAll('.lab-routine-modal').forEach(el => el.remove());
 
     if (!state.labRoutinesCache) {
@@ -3477,6 +3535,7 @@ export async function mountBookingWidget(container, options = {}) {
 
       state.patient = data.patient;
       state.visit = selectedVisit;
+      syncOrderFormLockState();
 
       elHn.value = data.patient.hn;
       const hnTxt = root.querySelector('#bw-hn-text');
@@ -4392,7 +4451,9 @@ export async function mountBookingWidget(container, options = {}) {
       layout: 'fitDataFill',
       initialSort: [{ column: 'fudate', dir: sortDir }],
       pagination: 'local',
-      paginationSize: 8,
+      paginationSize: state.upcomingPageSize || 25,
+      paginationSizeSelector: [10, 25, 50, 100],
+      paginationCounter: 'rows',
       columnDefaults: {
         vertAlign: 'middle',
         resizable: true,
@@ -4590,6 +4651,10 @@ export async function mountBookingWidget(container, options = {}) {
     });
     state.upcomingTable.on('pageLoaded', () => {
       state.upcomingTable.redraw(true);
+    });
+    state.upcomingTable.on('pageSizeChanged', (size) => {
+      state.upcomingPageSize = size;
+      state.upcomingTable?.redraw(true);
     });
   }
 
@@ -5509,8 +5574,11 @@ export async function mountBookingWidget(container, options = {}) {
       focusActiveSlotCard();
     }
   } else {
+    syncOrderFormLockState();
     await Promise.all([load12MonthCalendar(), loadAvailability()]);
-    if (!(elCln.value || state.selectedCln) || !focusActiveSlotCard()) {
+    if (!lockHn && elHn) {
+      elHn.focus();
+    } else if (!(elCln.value || state.selectedCln) || !focusActiveSlotCard()) {
       elHn?.focus();
     }
   }
