@@ -1311,6 +1311,20 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherClnClear.classList.toggle('hidden', !elOtherCln.value);
   }
 
+  function syncOtherTimeReadonly() {
+    const isLab = state.entryClinic?.kind === 'LAB';
+    elOtherTime.readOnly = isLab;
+    elOtherTime.style.background = isLab ? '#f8fafc' : '';
+    elOtherTime.style.cursor = isLab ? 'default' : '';
+    if (isLab) {
+      elOtherTime.removeAttribute('list');
+      elOtherTime.title = 'เวลาเจาะ LAB เลือกจากปุ่มเวลาเจาะด้านล่าง (Readonly)';
+    } else {
+      elOtherTime.setAttribute('list', 'hislot-time-24h');
+      elOtherTime.removeAttribute('title');
+    }
+  }
+
   function clearOtherClinicInput({ focus = true } = {}) {
     state.entryClinic = null;
     state.entrySubItem = null;
@@ -1323,6 +1337,7 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherSub.placeholder = 'เลือก 7 หรือ 8 ก่อน';
     elOtherSubResults.classList.add('hidden');
     elEntryLabBar.classList.add('hidden');
+    syncOtherTimeReadonly();
     if (focus) elOtherCln.focus();
   }
 
@@ -1336,6 +1351,7 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherSubResults.classList.add('hidden');
 
     const isOwnClinic = choice.cln === elCln.value || encodeClinicPreview(choice.cln) === encodeClinicPreview(elCln.value);
+    syncOtherTimeReadonly();
 
     if (choice.kind === 'LAB') {
       elOtherSubLabel.textContent = 'ค้นหารายการ LAB';
@@ -1381,6 +1397,7 @@ export async function mountBookingWidget(container, options = {}) {
   elOtherCln.addEventListener('input', () => {
     state.entryClinic = null;
     syncOtherClnClearBtn();
+    syncOtherTimeReadonly();
     renderClinicDropdown(buildClinicChoices(elOtherCln.value));
   });
 
@@ -1818,6 +1835,7 @@ export async function mountBookingWidget(container, options = {}) {
       syncOtherClnClearBtn();
       elOtherSub.disabled = true;
       elEntryLabBar.classList.add('hidden');
+      syncOtherTimeReadonly();
       elOtherCln.focus();
     }
   }
@@ -5622,6 +5640,7 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherSub.disabled = true;
     elOtherDetail.value = '';
     elEntryLabBar.classList.add('hidden');
+    syncOtherTimeReadonly();
     rebuildAutoDesc();
     renderBasketTable();
     if (elDate.value) renderDateConflictBanner(elDate.value);

@@ -234,6 +234,7 @@ export function attach24hTimeInputs(rootEl = document) {
     el.dataset.lastValidTime = fallback;
 
     el.addEventListener('input', () => {
+      if (el.readOnly || el.disabled) return;
       let v = el.value.replace(/[^\d:.]/g, '').replace('.', ':');
       if (/^\d{4}$/.test(v)) {
         v = `${v.slice(0, 2)}:${v.slice(2, 4)}`;
@@ -242,6 +243,7 @@ export function attach24hTimeInputs(rootEl = document) {
     });
 
     el.addEventListener('keydown', (e) => {
+      if (el.readOnly || el.disabled) return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         const cur = normalize24hTime(el.value, el.dataset.lastValidTime || '08:00');
