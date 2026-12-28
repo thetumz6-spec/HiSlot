@@ -70,10 +70,37 @@ function openCalendarPopover(anchorEl, hiddenInput, onPick) {
   const pop = document.createElement('div');
   pop.className = 'tdp-popover';
 
-  async function render() {
+  let focusedYmd = hiddenInput.value || getTodayYmd();
+
+  function toYmdLocal(dt) {
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  async function movePopoverDate(deltaDays) {
+    const dt = new Date(`${focusedYmd}T00:00:00`);
+    if (Number.isNaN(dt.getTime())) return;
+    dt.setDate(dt.getDate() + deltaDays);
+    const step = deltaDays < 0 ? -1 : 1;
+    for (let i = 0; i < 45; i++) {
+      const ymd = toYmdLocal(dt);
+      const dow = dt.getDay();
+      const holMap = await getHolidaysForYear(dt.getFullYear());
+      const disabled = blockHolidays && (dow === 0 || dow === 6 || holMap.has(ymd));
+      if (!disabled) {
+        focusedYmd = ymd;
+        viewYear = dt.getFullYear();
+        viewMonth = dt.getMonth();
+        await render(true);
+        return;
+      }
+      dt.setDate(dt.getDate() + step);
+    }
+  }
+
+  async function render(focusActive = false) {
     const holMap = await getHolidaysForYear(viewYear);
     const todayYmd = getTodayYmd();
-    const selectedYmd = hiddenInput.value || '';
+    const selectedYmd = focusedYmd || hiddenInput.value || '';
 
     const firstDay = new Date(viewYear, viewMonth, 1);
     const firstDow = firstDay.getDay();
@@ -182,6 +209,11 @@ function openCalendarPopover(anchorEl, hiddenInput, onPick) {
         closeActivePopover();
       };
     });
+
+    if (focusActive) {
+      const activeCell = pop.querySelector(`[data-tdp-ymd="${focusedYmd}"]`);
+      if (activeCell) activeCell.focus();
+    }
   }
 
   document.body.appendChild(pop);
@@ -206,18 +238,45 @@ function openCalendarPopover(anchorEl, hiddenInput, onPick) {
       closeActivePopover();
     }
   };
-  const onEsc = (e) => {
-    if (e.key === 'Escape') closeActivePopover();
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      closeActivePopover();
+      return;
+    }
+    if (e.target && e.target.tagName === 'SELECT') return;
+    const inTextInput = e.target && e.target.tagName === 'INPUT';
+    if (inTextInput && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      movePopoverDate(1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      movePopoverDate(-1);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      movePopoverDate(7);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      movePopoverDate(-7);
+    } else if (e.key === 'Enter' && !inTextInput && focusedYmd) {
+      e.preventDefault();
+      const activeCell = pop.querySelector(`[data-tdp-ymd="${focusedYmd}"]`);
+      if (activeCell && !activeCell.disabled) {
+        onPick(focusedYmd);
+        closeActivePopover();
+      }
+    }
   };
   setTimeout(() => {
     document.addEventListener('mousedown', onOutside);
-    document.addEventListener('keydown', onEsc);
+    document.addEventListener('keydown', onKeyDown);
   }, 0);
 
   activePopover = {
     cleanup() {
       document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('keydown', onEsc);
+      document.removeEventListener('keydown', onKeyDown);
       pop.remove();
     },
   };

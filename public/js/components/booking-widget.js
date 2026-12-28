@@ -290,7 +290,7 @@ export async function mountBookingWidget(container, options = {}) {
               </div>
               <div class="form-group">
                 <label class="form-label">VN</label>
-                <input id="bw-vn" class="form-control font-mono" placeholder="ดึงอัตโนมัติจาก Visit ล่าสุด" value="${escapeHtml(initialVn)}" data-enter-trigger="#bw-btn-lookup" autocomplete="off">
+                <input id="bw-vn" class="form-control font-mono" placeholder="ดึงอัตโนมัติจาก Visit ล่าสุด" value="${escapeHtml(initialVn)}" readonly tabindex="-1" style="background:#f8fafc; cursor:default;" autocomplete="off">
               </div>
               <div class="form-group">
                 <button id="bw-btn-lookup" type="button" class="btn btn-primary" style="width:100%;">ค้นหาผู้ป่วย (Enter)</button>
@@ -809,7 +809,85 @@ export async function mountBookingWidget(container, options = {}) {
     monthsEl.querySelectorAll('[data-cal-date]').forEach(btn => {
       btn.onclick = () => selectAppointmentDate(btn.dataset.calDate, false, { promptIfExisting: true, openClinicsTab: true });
     });
+
+    if (!monthsEl.dataset.arrowNavBound) {
+      monthsEl.dataset.arrowNavBound = '1';
+      monthsEl.addEventListener('keydown', (e) => {
+        const key = e.key;
+        if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(key)) {
+          return;
+        }
+        const activeBtn = e.target.closest('[data-cal-date]');
+        const baseYmd = activeBtn?.dataset.calDate || state.selectedDate || todayYmd;
+        if (!baseYmd) return;
+
+        e.preventDefault();
+        let nextYmd = '';
+        if (key === 'ArrowRight') nextYmd = findNextWorkdayFrom(baseYmd, 1);
+        else if (key === 'ArrowLeft') nextYmd = findNextWorkdayFrom(baseYmd, -1);
+        else if (key === 'ArrowDown') nextYmd = findNextWorkdayFrom(baseYmd, 7);
+        else if (key === 'ArrowUp') nextYmd = findNextWorkdayFrom(baseYmd, -7);
+        else if (key === 'PageDown') {
+          const dt = new Date(`${baseYmd}T00:00:00`);
+          dt.setMonth(dt.getMonth() + 1);
+          nextYmd = findNextWorkdayFrom(toYmdLocal(dt), 0, 1);
+        } else if (key === 'PageUp') {
+          const dt = new Date(`${baseYmd}T00:00:00`);
+          dt.setMonth(dt.getMonth() - 1);
+          nextYmd = findNextWorkdayFrom(toYmdLocal(dt), 0, -1);
+        } else if (key === 'Home') {
+          nextYmd = findNextWorkdayFrom(`${baseYmd.slice(0, 7)}-01`, 0, 1);
+        } else if (key === 'End') {
+          const [yy, mm] = baseYmd.split('-').map(Number);
+          const lastDay = new Date(yy, mm, 0).getDate();
+          nextYmd = findNextWorkdayFrom(`${baseYmd.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`, 0, -1);
+        }
+
+        if (nextYmd && nextYmd !== state.selectedDate) {
+          selectAppointmentDate(nextYmd, true, {
+            promptIfExisting: false,
+            openClinicsTab: true,
+            focusCal: true,
+            debounceAvailability: true,
+          });
+        } else if (nextYmd) {
+          focusCalendarDateButton(nextYmd);
+        }
+      });
+    }
   }
+
+  function toYmdLocal(dt) {
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  function isCalendarDayDisabled(ymd) {
+    const dt = new Date(`${ymd}T00:00:00`);
+    const dow = dt.getDay();
+    if (dow === 0 || dow === 6) return true;
+    return Boolean(state.calData?.holidays?.[ymd]);
+  }
+
+  function findNextWorkdayFrom(baseYmd, deltaDays = 0, fallbackDir = 0) {
+    const dt = new Date(`${baseYmd}T00:00:00`);
+    if (Number.isNaN(dt.getTime())) return baseYmd;
+    if (deltaDays !== 0) dt.setDate(dt.getDate() + deltaDays);
+    const step = fallbackDir || (deltaDays < 0 ? -1 : 1);
+    for (let i = 0; i < 45; i++) {
+      const cand = toYmdLocal(dt);
+      if (!isCalendarDayDisabled(cand)) return cand;
+      dt.setDate(dt.getDate() + step);
+    }
+    return baseYmd;
+  }
+
+  function focusCalendarDateButton(ymd) {
+    const monthsEl = root.querySelector('#cal12-months');
+    const btn = monthsEl?.querySelector(`[data-cal-date="${ymd}"]`);
+    if (btn) btn.focus();
+  }
+
+  let calArrowAvailTimer = null;
 
   function highlightSelectedDayInCalendar(scrollIntoView = false) {
     const monthsEl = root.querySelector('#cal12-months');
@@ -828,7 +906,12 @@ export async function mountBookingWidget(container, options = {}) {
     }
   }
 
-  async function selectAppointmentDate(ymd, scrollCal = true, { promptIfExisting = false, openClinicsTab = false } = {}) {
+  async function selectAppointmentDate(ymd, scrollCal = true, {
+    promptIfExisting = false,
+    openClinicsTab = false,
+    focusCal = false,
+    debounceAvailability = false,
+  } = {}) {
     if (!ymd) return;
     // Block selecting weekends or holidays (e.g. if typed manually in date input)
     const dtCheck = new Date(`${ymd}T00:00:00`);
@@ -861,9 +944,25 @@ export async function mountBookingWidget(container, options = {}) {
         highlightSelectedDayInCalendar(scrollCal);
       }
     }
+    if (focusCal) {
+      focusCalendarDateButton(ymd);
+    }
     if (openClinicsTab) {
       switchCenterTab('clinics');
     }
+
+    if (calArrowAvailTimer) {
+      clearTimeout(calArrowAvailTimer);
+      calArrowAvailTimer = null;
+    }
+    if (debounceAvailability) {
+      calArrowAvailTimer = setTimeout(async () => {
+        calArrowAvailTimer = null;
+        await loadAvailability();
+      }, 120);
+      return;
+    }
+
     await loadAvailability();
     if (promptIfExisting && state.patient && getPatientAppointmentsOnDate(ymd).length > 0) {
       openDayExistingAppointmentsModal(ymd);
@@ -3162,10 +3261,137 @@ export async function mountBookingWidget(container, options = {}) {
     };
   });
 
+  // ================= MULTI-VN SAME-DAY PICKER MODAL =================
+  function openVisitPickerModal(patient, visits, currentVn = null) {
+    return new Promise((resolve) => {
+      document.querySelectorAll('.bw-visit-picker-modal').forEach(el => el.remove());
+
+      const vstDate = visits[0]?.vstdate || '';
+      let activeIdx = Math.max(0, visits.findIndex(v => Number(v.vn) === Number(currentVn)));
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop bw-visit-picker-modal';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+      backdrop.innerHTML = `
+        <div class="modal-box" style="max-width:580px;">
+          <div class="modal-header">
+            <div>
+              <h3 class="card-title" style="margin:0;">เลือก Visit (VN) ของผู้ป่วย</h3>
+              <div class="text-sm text-muted" style="margin-top:0.15rem;">
+                HN <strong class="font-mono">${escapeHtml(patient?.hn || '-')}</strong>
+                ${escapeHtml(patient?.fullName || '')}
+                • พบ <strong>${visits.length} Visit</strong> วันที่ ${escapeHtml(formatThaiDate(vstDate, true))}
+              </div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="bw-vp-close" aria-label="ปิด">&times;</button>
+          </div>
+          <div class="modal-body" style="padding:0.85rem 1rem;">
+            <div class="text-sm text-muted" style="margin-bottom:0.6rem;">
+              กรุณาเลือกคลินิก / VN ที่ต้องการใช้ลงนัด (คลิกหรือกดลูกศร ↑/↓ + Enter)
+            </div>
+            <div id="bw-vp-list" style="display:flex; flex-direction:column; gap:0.5rem;">
+              ${visits.map((v, idx) => {
+                const isSlotCln = Boolean(v.slotCln);
+                return `
+                  <button type="button" class="bw-vp-item" data-vp-idx="${idx}"
+                    style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; width:100%; text-align:left; padding:0.7rem 0.85rem; border-radius:10px; border:1.5px solid #cbd5e1; background:#fff; cursor:pointer; transition:all 0.14s;">
+                    <div style="min-width:0; flex:1;">
+                      <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                        <span class="badge badge-neutral font-mono" style="font-size:0.75rem;">${idx + 1}</span>
+                        <strong style="font-size:0.96rem; color:#0f172a;">${escapeHtml(v.clinicName || v.cln || '-')}</strong>
+                        <span class="text-muted font-mono" style="font-size:0.78rem;">(${escapeHtml(v.cln || '-')})</span>
+                        ${isSlotCln ? '<span class="badge badge-success" style="font-size:0.72rem;">ระบบ Slot</span>' : ''}
+                      </div>
+                      <div class="text-sm text-muted" style="margin-top:0.25rem; display:flex; gap:0.75rem; flex-wrap:wrap;">
+                        <span>VN: <strong class="font-mono" style="color:#0369a1;">${escapeHtml(v.vn)}</strong></span>
+                        ${v.vsttimeText ? `<span>เวลา: <strong class="font-mono">${escapeHtml(v.vsttimeText)} น.</strong></span>` : ''}
+                        ${v.dctName && v.dctName !== '-' ? `<span>แพทย์: <strong>${escapeHtml(v.dctName)}</strong></span>` : ''}
+                      </div>
+                    </div>
+                    <span class="btn btn-sm btn-primary" style="pointer-events:none; flex-shrink:0;">เลือก</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+          <div class="modal-footer" style="justify-content:flex-end;">
+            <button type="button" class="btn btn-outline btn-sm" id="bw-vp-cancel">ยกเลิก (Esc)</button>
+          </div>
+        </div>
+      `;
+
+      const items = [...backdrop.querySelectorAll('.bw-vp-item')];
+      const highlight = () => {
+        items.forEach((btn, idx) => {
+          const isAct = idx === activeIdx;
+          btn.style.borderColor = isAct ? '#0284c7' : '#cbd5e1';
+          btn.style.background = isAct ? '#f0f9ff' : '#fff';
+          btn.style.boxShadow = isAct ? '0 0 0 2px rgba(2,132,199,0.18)' : 'none';
+        });
+      };
+
+      let settled = false;
+      const cleanup = (chosen) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKeyDown, true);
+        backdrop.remove();
+        resolve(chosen);
+      };
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cleanup(null);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          e.stopPropagation();
+          activeIdx = (activeIdx + 1) % visits.length;
+          highlight();
+          items[activeIdx]?.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          activeIdx = (activeIdx - 1 + visits.length) % visits.length;
+          highlight();
+          items[activeIdx]?.focus();
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          cleanup(visits[activeIdx] || null);
+        } else if (/^[1-9]$/.test(e.key)) {
+          const n = Number(e.key) - 1;
+          if (n >= 0 && n < visits.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            cleanup(visits[n]);
+          }
+        }
+      };
+
+      items.forEach((btn, idx) => {
+        btn.onmouseenter = () => { activeIdx = idx; highlight(); };
+        btn.onclick = () => cleanup(visits[idx]);
+      });
+
+      backdrop.querySelector('#bw-vp-close').onclick = () => cleanup(null);
+      backdrop.querySelector('#bw-vp-cancel').onclick = () => cleanup(null);
+      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) cleanup(null); });
+
+      document.addEventListener('keydown', onKeyDown, true);
+      document.body.appendChild(backdrop);
+      highlight();
+      setTimeout(() => items[activeIdx]?.focus(), 20);
+    });
+  }
+
   // ================= PATIENT LOOKUP =================
-  async function lookupPatient(hnVal, vnVal, clnVal = '') {
-    const hn = String(hnVal || elHn.value || '').trim();
-    const vn = String(vnVal || elVn.value || '').trim();
+  async function lookupPatient(hnVal, vnVal, clnVal = '', opts = {}) {
+    const interactive = Boolean(opts?.interactive);
+    const hn = String(hnVal !== undefined ? hnVal : (elHn.value || '')).trim();
+    const vn = String(vnVal !== undefined ? vnVal : (elVn.value || '')).trim();
     if (!hn && !vn) {
       showToast('กรุณากรอก HN หรือ VN', 'warning');
       if (!lockHn) elHn.focus();
@@ -3180,21 +3406,41 @@ export async function mountBookingWidget(container, options = {}) {
       if (effectiveCln) qs.set('cln', effectiveCln);
 
       const data = await api(`/api/oapp/patient-context?${qs.toString()}`);
+      const sameDayVisits = Array.isArray(data.sameDayVisits) ? data.sameDayVisits : [];
+      state.sameDayVisits = sameDayVisits;
+
+      // If interactive search (Admin / manual lookup) and patient has 2+ VNs on the same day, prompt user to pick clinic/VN
+      let selectedVisit = data.visit;
+      let pickedClinicCln = '';
+      if (interactive && !hideAllPatientInputs && !vn && sameDayVisits.length >= 2) {
+        const chosen = await openVisitPickerModal(data.patient, sameDayVisits, data.visit?.vn);
+        if (chosen) {
+          selectedVisit = chosen;
+          if (!lockCln && chosen.slotCln && state.clinics.some(c => c.cln === chosen.slotCln)) {
+            pickedClinicCln = chosen.slotCln;
+          }
+        }
+      }
+
       state.patient = data.patient;
-      state.visit = data.visit;
+      state.visit = selectedVisit;
 
       elHn.value = data.patient.hn;
       const hnTxt = root.querySelector('#bw-hn-text');
       if (hnTxt) hnTxt.textContent = data.patient.hn;
 
-      if (data.visit?.vn) {
-        elVn.value = data.visit.vn;
+      if (selectedVisit?.vn) {
+        elVn.value = selectedVisit.vn;
         const vnTxt = root.querySelector('#bw-vn-text');
-        if (vnTxt) vnTxt.textContent = data.visit.vn;
+        if (vnTxt) vnTxt.textContent = selectedVisit.vn;
+      } else {
+        elVn.value = '';
       }
 
       if (lockCln) {
         setLockedClinicDisplay(initialCln);
+      } else if (pickedClinicCln) {
+        selectClinic(pickedClinicCln, { reload: false, persist: false });
       } else if (clnVal && state.clinics.some(c => c.cln === clnVal || c.oapp_cln_code === clnVal)) {
         selectClinic(clnVal, { reload: false, persist: false });
       } else if (!elCln.value && data.resolvedClinic && state.clinics.some(c => c.cln === data.resolvedClinic.cln)) {
@@ -3205,7 +3451,7 @@ export async function mountBookingWidget(container, options = {}) {
       card.classList.remove('hidden');
       const clinicLabel = state.resolvedClinicLabel || elCln.value || '';
       const rawInitDct = String(initialDct || '').trim();
-      const rawVisitDct = String(data.visit?.dct || '').trim();
+      const rawVisitDct = String(selectedVisit?.dct || '').trim();
       const effectiveDct = (rawInitDct && rawInitDct.length < 4 && rawVisitDct.startsWith(rawInitDct))
         ? rawVisitDct
         : (rawInitDct || rawVisitDct || String(currentUser?.dct || '').trim());
@@ -3235,7 +3481,12 @@ export async function mountBookingWidget(container, options = {}) {
             <span class="badge badge-neutral" style="font-size:0.76rem;">${escapeHtml(data.patient.sex)} • ${escapeHtml(data.patient.ageText)}</span>
             <span class="text-sm" style="color:#cbd5e1;">
               | สิทธิ: <strong style="color:#fff;">${escapeHtml(data.patient.pttypeName)}</strong>
-              ${data.visit ? ` | VN ${escapeHtml(data.visit.vn)}` : ''}
+              ${selectedVisit ? ` | VN <strong id="bw-banner-vn" style="color:#fff;">${escapeHtml(selectedVisit.vn)}</strong>` : ''}
+              ${(!hideAllPatientInputs && sameDayVisits.length >= 2) ? `
+                <button type="button" id="bw-btn-switch-vn"
+                  style="margin-left:0.25rem; padding:0.12rem 0.5rem; border-radius:999px; border:1px solid #38bdf8; background:rgba(56,189,248,0.18); color:#bae6fd; font-size:0.74rem; font-weight:700; cursor:pointer;"
+                  title="ผู้ป่วยมี ${sameDayVisits.length} VN ในวันเดียวกัน — คลิกเพื่อเปลี่ยน VN">เปลี่ยน VN (${sameDayVisits.length})</button>
+              ` : ''}
               ${(hideAllPatientInputs && clinicLabel) ? ` | คลินิก: <strong id="bw-banner-cln" style="color:#7dd3fc;">${escapeHtml(clinicLabel)}</strong>` : ''}
               ${dctLabel ? ` | ผู้นัด: <strong id="bw-banner-dct" style="color:#7dd3fc;" title="${escapeHtml(dctTitle)}">${escapeHtml(dctLabel)}</strong>` : ''}
             </span>
@@ -3257,6 +3508,18 @@ export async function mountBookingWidget(container, options = {}) {
           </div>
         </div>
       `;
+
+      const btnSwitchVn = card.querySelector('#bw-btn-switch-vn');
+      if (btnSwitchVn) {
+        btnSwitchVn.onclick = async () => {
+          const chosen = await openVisitPickerModal(data.patient, sameDayVisits, state.visit?.vn);
+          if (!chosen || Number(chosen.vn) === Number(state.visit?.vn)) return;
+          const nextCln = (!lockCln && chosen.slotCln && state.clinics.some(c => c.cln === chosen.slotCln))
+            ? chosen.slotCln
+            : (lockCln ? initialCln : elCln.value);
+          await lookupPatient(data.patient.hn, chosen.vn, nextCln);
+        };
+      }
 
       const btnViewUp = card.querySelector('#bw-btn-view-upcoming');
       if (btnViewUp) {
@@ -4809,7 +5072,7 @@ export async function mountBookingWidget(container, options = {}) {
   }
 
   const btnLookup = root.querySelector('#bw-btn-lookup');
-  if (btnLookup) btnLookup.onclick = () => lookupPatient();
+  if (btnLookup) btnLookup.onclick = () => lookupPatient(elHn.value, '', '', { interactive: true });
   elDate.onchange = () => selectAppointmentDate(elDate.value, true, { promptIfExisting: true });
   elDesc.oninput = () => { state.userEditedDesc = true; updateDescCounter(); };
 
