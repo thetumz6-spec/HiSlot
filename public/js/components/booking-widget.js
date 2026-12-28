@@ -4562,7 +4562,7 @@ export async function mountBookingWidget(container, options = {}) {
             const d = c.getRow().getData();
             if (!isRowInCurrentClinic(d)) return '';
             const curName = getCurrentClinicShortName();
-            return `<span class="appt-cur-cln-mark" title="คลินิกตรงกับที่เลือกด้านบน (${escapeHtml(curName)})" aria-label="คลินิกตรงกับที่เลือก" style="display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:999px; background:#15803d; color:#ffffff; box-shadow:0 1px 2px rgba(20,83,45,0.28);"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></span>`;
+            return `<span class="appt-cur-cln-mark" title="คลินิกตรงกับที่เลือกด้านบน (${escapeHtml(curName)})" aria-label="คลินิกตรงกับที่เลือก" style="display:inline-flex; align-items:center; justify-content:center; color:#d946ef;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="#a21caf" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></span>`;
           },
         },
         {
