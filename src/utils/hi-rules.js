@@ -123,6 +123,32 @@ export function getOappMatchCodesForClinic(cln) {
   return [s];
 }
 
+export function getNumericClinicPrefix(cln) {
+  const s = String(cln || '').trim();
+  return /^[1-9]/.test(s) ? s.charAt(0) : '';
+}
+
+export function isDentalClinicCode(cln) {
+  return String(cln || '').trim().startsWith('4');
+}
+
+export function buildOappClinicFilterSql(matchCodes, col = 'cln') {
+  const codes = [...new Set((matchCodes || []).map(c => String(c || '').trim()).filter(Boolean))];
+  if (!codes.length) return { sql: '1 = 0', params: [] };
+  const placeholders = codes.map(() => '?').join(',');
+  // Numeric clinic families (1,3,4,5,6,9): any oapp.cln starting with that digit belongs to <digit>0100
+  // (Exclude 2=PRCD, 7=LAB, 8=XRAY sub-order prefixes so sub-orders are not mixed into clinic rows)
+  const numPrefixes = [...new Set(codes.map(getNumericClinicPrefix).filter(d => d && !['2', '7', '8'].includes(d)))];
+  if (numPrefixes.length > 0) {
+    const pfxPlaceholders = numPrefixes.map(() => '?').join(',');
+    return {
+      sql: `(BINARY ${col} IN (${placeholders}) OR LEFT(TRIM(${col}), 1) IN (${pfxPlaceholders}))`,
+      params: [...codes, ...numPrefixes],
+    };
+  }
+  return { sql: `BINARY ${col} IN (${placeholders})`, params: codes };
+}
+
 export function encodeLabForOapp(labcode) {
   const code = String(labcode || '').trim();
   if (!code) return '';

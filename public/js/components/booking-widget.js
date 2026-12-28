@@ -3858,6 +3858,13 @@ export async function mountBookingWidget(container, options = {}) {
     return state.resolvedClinicLabel || code;
   }
 
+  function isSameNumericClinicFamily(a, b) {
+    const sa = String(a || '').trim();
+    const sb = String(b || '').trim();
+    if (!/^[134569]/.test(sa) || !/^[134569]/.test(sb)) return false;
+    return sa.charAt(0) === sb.charAt(0);
+  }
+
   function isRowInOwnClinic(row) {
     const ownCln = getOwnClinicCode();
     if (!ownCln) return false;
@@ -3873,6 +3880,7 @@ export async function mountBookingWidget(container, options = {}) {
     return (
       rowCln === ownCln ||
       rowCln === encodeClinicPreview(ownCln) ||
+      isSameNumericClinicFamily(ownCln, rowCln) ||
       (rowSlotCln && rowSlotCln === ownCln) ||
       (isHiSlotPrep && (isSubPrep || rowCln === '0') && !rowSlotCln)
     );
@@ -4440,6 +4448,7 @@ export async function mountBookingWidget(container, options = {}) {
     return (
       rowCln === curCln ||
       rowCln === encodeClinicPreview(curCln) ||
+      isSameNumericClinicFamily(curCln, rowCln) ||
       (d.slotCln && String(d.slotCln).trim() === curCln)
     );
   }

@@ -3,6 +3,7 @@ import { requireAuth } from '../plugins/auth.js';
 import {
   DEFAULT_CLINIC_CONTACT_TEL,
   getOappMatchCodesForClinic,
+  buildOappClinicFilterSql,
   normalizeSqlTime,
   timeStrToInt,
   intToTimeStr,
@@ -895,7 +896,7 @@ export default async function slotsRoutes(fastify) {
     const isWeekend = jsDow === 0 || jsDow === 6;
 
     const matchCodes = getOappMatchCodesForClinic(cln);
-    const placeholders = matchCodes.map(() => '?').join(',');
+    const clnFilter = buildOappClinicFilterSql(matchCodes, 'cln');
     // Count Slot-managed appointments for Slot cards + normal (unslotted) appointments for overview (1 VN = 1 Slot)
     const [holRows, clinicRows, slots, oappRows, normalCountRows, labTimeRows] = await Promise.all([
       query(
@@ -913,17 +914,17 @@ export default async function slotsRoutes(fastify) {
       query(
         `SELECT id, vn, hn, futime, slot_id, fuok
          FROM oapp
-         WHERE fudate = ? AND BINARY cln IN (${placeholders})
+         WHERE fudate = ? AND ${clnFilter.sql}
            AND slot_id IS NOT NULL AND slot_id > 0
          ORDER BY id ASC`,
-        [date, ...matchCodes]
+        [date, ...clnFilter.params]
       ),
       query(
         `SELECT COUNT(DISTINCT IF(vn > 0, vn, id)) AS cnt
          FROM oapp
-         WHERE fudate = ? AND BINARY cln IN (${placeholders})
+         WHERE fudate = ? AND ${clnFilter.sql}
            AND (slot_id IS NULL OR slot_id = 0)`,
-        [date, ...matchCodes]
+        [date, ...clnFilter.params]
       ),
       // Count distinct patients scheduled for LAB blood draw per draw time on this date (for auto load-balancing)
       query(
@@ -1064,7 +1065,7 @@ export default async function slotsRoutes(fastify) {
     const endDate = toYmd(endDt);
 
     const matchCodes = getOappMatchCodesForClinic(cln);
-    const placeholders = matchCodes.map(() => '?').join(',');
+    const clnFilter = buildOappClinicFilterSql(matchCodes, 'cln');
 
     const [quotaRows, holRows, countRows, ptRows] = await Promise.all([
       query(
@@ -1085,9 +1086,9 @@ export default async function slotsRoutes(fastify) {
                 COUNT(DISTINCT CASE WHEN slot_id IS NULL OR slot_id = 0 THEN IF(vn > 0, vn, id) END) AS normal
          FROM oapp
          WHERE fudate BETWEEN ? AND ?
-           AND BINARY cln IN (${placeholders})
+           AND ${clnFilter.sql}
          GROUP BY fudate`,
-        [startDate, endDate, ...matchCodes]
+        [startDate, endDate, ...clnFilter.params]
       ),
       hn > 0
         ? query(
@@ -1158,7 +1159,7 @@ export default async function slotsRoutes(fastify) {
     if (!cln) return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
 
     const matchCodes = getOappMatchCodesForClinic(cln);
-    const placeholders = matchCodes.map(() => '?').join(',');
+    const clnFilter = buildOappClinicFilterSql(matchCodes, 'o.cln');
 
     const [rows, slotRows] = await Promise.all([
       query(
@@ -1167,10 +1168,10 @@ export default async function slotsRoutes(fastify) {
                 p.pname, p.fname, p.lname
          FROM oapp o
          LEFT JOIN pt p ON p.hn = o.hn
-         WHERE o.fudate = ? AND BINARY o.cln IN (${placeholders})
+         WHERE o.fudate = ? AND ${clnFilter.sql}
          ORDER BY (o.slot_id IS NOT NULL AND o.slot_id > 0) DESC, o.futime ASC, o.id ASC
          LIMIT 250`,
-        [date, ...matchCodes]
+        [date, ...clnFilter.params]
       ),
       query('SELECT id, slot_label, futime_int FROM slot_setup WHERE BINARY cln = ? AND is_active = 1', [cln]),
     ]);
@@ -1350,9 +1351,8 @@ export default async function slotsRoutes(fastify) {
              WHEN TRIM(COALESCE(o.cln, '')) = '' OR TRIM(o.cln) = '0' THEN 'UNSPECIFIED'
              WHEN LEFT(TRIM(o.cln), 1) = '7' THEN 'LAB'
              WHEN LEFT(TRIM(o.cln), 1) = '8' OR LEFT(TRIM(o.cln), 2) = '08' THEN 'XRAY'
-             WHEN LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2' THEN 'PRCD'
-             WHEN LENGTH(TRIM(o.cln)) <= 4 AND LEFT(TRIM(o.cln), 1) = '4' THEN '40100'
-             WHEN LENGTH(TRIM(o.cln)) = 1 THEN CONCAT(TRIM(o.cln), '0100')
+             WHEN LENGTH(TRIM(o.cln)) >= 2 AND LEFT(TRIM(o.cln), 1) = '2' AND TRIM(o.cln) != '20100' THEN 'PRCD'
+             WHEN LEFT(TRIM(o.cln), 1) IN ('1','2','3','4','5','6','9') THEN CONCAT(LEFT(TRIM(o.cln), 1), '0100')
              ELSE TRIM(o.cln)
            END AS cln_key,
            COUNT(*) AS row_count,

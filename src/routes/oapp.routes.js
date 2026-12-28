@@ -154,7 +154,7 @@ export default async function oappRoutes(fastify) {
        FROM ovst o
        LEFT JOIN slot_clinic sc ON BINARY sc.cln = TRIM(o.cln)
        LEFT JOIN cln c1 ON BINARY c1.cln = TRIM(o.cln)
-       LEFT JOIN cln c2 ON LENGTH(TRIM(o.cln)) = 1 AND BINARY c2.cln = CONCAT(TRIM(o.cln), '0100')
+       LEFT JOIN cln c2 ON (LENGTH(TRIM(o.cln)) = 1 OR LEFT(TRIM(o.cln), 1) IN ('1','2','3','4','5','6','7','8','9')) AND BINARY c2.cln = CONCAT(LEFT(TRIM(o.cln), 1), '0100')
        WHERE o.hn = ?
          AND o.vstdttm >= CONCAT(?, ' 00:00:00')
          AND o.vstdttm < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
@@ -193,7 +193,7 @@ export default async function oappRoutes(fastify) {
        LEFT JOIN slot_setup ss ON ss.id = o.slot_id
        LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
        LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
-       LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
+       LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('1','2','3','4','5','6','7','8','9')
                             AND BINARY c_pfx.cln = CONCAT(LEFT(o.cln, 1), '0100')
        WHERE o.hn = ?
          AND o.fudate >= DATE_SUB(CURDATE(), INTERVAL 3 MONTH)
@@ -306,7 +306,7 @@ export default async function oappRoutes(fastify) {
        LEFT JOIN slot_setup ss ON ss.id = o.slot_id
        LEFT JOIN slot_clinic sc ON BINARY sc.cln = ss.cln OR BINARY sc.oapp_cln_code = TRIM(o.cln)
        LEFT JOIN cln c1 ON BINARY c1.cln = TRIM(o.cln)
-       LEFT JOIN cln c2 ON LENGTH(TRIM(o.cln)) = 1 AND BINARY c2.cln = CONCAT(TRIM(o.cln), '0100')
+       LEFT JOIN cln c2 ON (LENGTH(TRIM(o.cln)) = 1 OR LEFT(TRIM(o.cln), 1) IN ('1','2','3','4','5','6','7','8','9')) AND BINARY c2.cln = CONCAT(LEFT(TRIM(o.cln), 1), '0100')
        WHERE o.hn = ? AND o.fudate = ? ${excludeId > 0 ? 'AND o.id != ?' : ''}
        ORDER BY o.futime ASC, o.id ASC`,
       excludeId > 0 ? [hn, date, excludeId] : [hn, date]
@@ -1796,7 +1796,7 @@ export default async function oappRoutes(fastify) {
        LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
        LEFT JOIN cln c_exact ON BINARY c_exact.cln = o.cln
        LEFT JOIN cln c_short ON LENGTH(o.cln) = 1 AND BINARY c_short.cln = CONCAT(o.cln, '0100')
-       LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')
+       LEFT JOIN cln c_pfx   ON LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('1','2','3','4','5','6','7','8','9')
                             AND BINARY c_pfx.cln = CONCAT(LEFT(o.cln, 1), '0100')
        WHERE o.id = ? LIMIT 1`,
       [id]

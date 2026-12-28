@@ -3,6 +3,8 @@ import { requireAuth, optionalAuth } from '../plugins/auth.js';
 import { resolveDctNameMap, resolveDctDetailMap } from '../utils/dct-resolver.js';
 import {
   getOappMatchCodesForClinic,
+  buildOappClinicFilterSql,
+  getNumericClinicPrefix,
   intToTimeStr,
   toYmd,
   getTodayYmd,
@@ -151,6 +153,16 @@ export default async function dashboardRoutes(fastify) {
       }
     }
 
+    const numericPrefixToClinic = new Map();
+    for (const c of activeClinics) {
+      const pfx = getNumericClinicPrefix(c.cln);
+      if (pfx && !['2', '7', '8'].includes(pfx) && !numericPrefixToClinic.has(pfx)) {
+        numericPrefixToClinic.set(pfx, c);
+      }
+    }
+    const wdClnFilter = buildOappClinicFilterSql(allMatchCodes, 'cln');
+    const oappClnFilter = buildOappClinicFilterSql(allMatchCodes, 'o.cln');
+
     // Count normal vs slot appointments across upcomingWorkdays for the selected clinic(s)
     const wdCountMap = new Map();
     if (allMatchCodes.length > 0 && upcomingWorkdays.length > 0) {
@@ -162,10 +174,10 @@ export default async function dashboardRoutes(fastify) {
                 COUNT(DISTINCT CASE WHEN slot_id IS NOT NULL AND slot_id > 0 THEN CONCAT(cln, '|', IF(vn > 0, CONCAT('VN:', vn), CONCAT('ID:', id))) END) AS slot_cnt
          FROM oapp
          WHERE fudate IN (${wdDates.map(() => '?').join(',')})
-           AND BINARY cln IN (${allMatchCodes.map(() => '?').join(',')})
+           AND ${wdClnFilter.sql}
            ${wdFuokWhere}
          GROUP BY d`,
-        [...wdDates, ...allMatchCodes]
+        [...wdDates, ...wdClnFilter.params]
       );
       for (const r of wdRows) {
         wdCountMap.set(r.d, {
@@ -225,16 +237,16 @@ export default async function dashboardRoutes(fastify) {
          LEFT JOIN pt p ON p.hn = o.hn
          LEFT JOIN pttype pt2 ON pt2.pttype = p.pttype
          WHERE o.fudate = ?
-           AND BINARY o.cln IN (${allMatchCodes.map(() => '?').join(',')})
+           AND ${oappClnFilter.sql}
            ${extraWhere}
          ORDER BY (o.slot_id IS NOT NULL AND o.slot_id > 0) DESC, o.futime ASC, o.id ASC`,
-        [requestedDate, ...allMatchCodes]
+        [requestedDate, ...oappClnFilter.params]
       );
       // Enforce 1 VN = 1 appointment per clinic
       const seenDashKey = new Set();
       for (const r of rawClinicOapps) {
         const rawCln = String(r.oapp_cln || '').trim();
-        const canonC = oappCodeToClinic.get(rawCln)?.cln || rawCln;
+        const canonC = oappCodeToClinic.get(rawCln)?.cln || numericPrefixToClinic.get(getNumericClinicPrefix(rawCln))?.cln || rawCln;
         const k = `${canonC}|${Number(r.vn || 0) > 0 ? `VN:${r.vn}` : `ID:${r.id}`}`;
         if (seenDashKey.has(k)) continue;
         seenDashKey.add(k);
@@ -330,7 +342,7 @@ export default async function dashboardRoutes(fastify) {
     }
 
     const appointments = clinicOapps.map(row => {
-      const canonClinic = oappCodeToClinic.get(row.oapp_cln);
+      const canonClinic = oappCodeToClinic.get(row.oapp_cln) || numericPrefixToClinic.get(getNumericClinicPrefix(row.oapp_cln)) || null;
       const canonCln = canonClinic ? canonClinic.cln : row.oapp_cln;
       const cStat = clinicStatsMap.get(canonCln);
 
