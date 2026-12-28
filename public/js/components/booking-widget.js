@@ -4408,6 +4408,23 @@ export async function mountBookingWidget(container, options = {}) {
       },
       columns: [
         {
+          title: '',
+          field: '_curClnStar',
+          width: 30,
+          minWidth: 28,
+          hozAlign: 'center',
+          headerSort: false,
+          resizable: false,
+          formatter: (c) => {
+            const hasSelectedCln = Boolean(String(elCln.value || '').trim());
+            if (!hasSelectedCln) return '';
+            const d = c.getRow().getData();
+            if (!isRowInCurrentClinic(d)) return '';
+            const curName = getCurrentClinicShortName();
+            return `<span class="appt-cur-cln-star" title="ตรงกับคลินิกที่เลือก (${escapeHtml(curName)})" aria-label="คลินิกที่เลือก" style="display:inline-flex; align-items:center; justify-content:center; color:#f59e0b;"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="#d97706" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>`;
+          },
+        },
+        {
           title: 'วันที่นัด', field: 'fudate', hozAlign: 'center',
           sorter: (a, b, aRow, bRow) => {
             const da = String(a || '').slice(0, 10);
@@ -4472,11 +4489,12 @@ export async function mountBookingWidget(container, options = {}) {
             const isSlotRow = Boolean(d.slot_id && Number(d.slot_id) > 0);
             const isHiSlotPrep = Boolean(d.isHiSlotPrep);
             const belongsToOwnCln = isRowInOwnClinic(d);
-            const belongsToGetCln = !lockCln || belongsToOwnCln;
+            const hasSelectedCln = Boolean(String(elCln.value || '').trim());
+            const belongsToCurrentCln = hasSelectedCln && isRowInCurrentClinic(d);
             const canDel = (isSlotRow || isHiSlotPrep) && ((isAdmin && !lockCln) || belongsToOwnCln);
             const rawClnStr = String(d.cln || '').trim();
             const isSubOrder = Boolean(d.isGroupedSub) || (rawClnStr.length >= 2 && (rawClnStr.startsWith('7') || rawClnStr.startsWith('8') || rawClnStr.startsWith('2')));
-            const canMove = !isPast && !isSubOrder && rawClnStr !== '0' && belongsToGetCln;
+            const canMove = !isPast && !isSubOrder && rawClnStr !== '0' && belongsToCurrentCln;
             if (isPast && !canDel) {
               return '<span class="text-muted text-sm" title="เลยวันนัดแล้ว ไม่สามารถพิมพ์ใบนัดได้">-</span>';
             }
@@ -4524,6 +4542,10 @@ export async function mountBookingWidget(container, options = {}) {
               }
               openA5PrintModal(rowData.id, false);
             } else if (act === 'move') {
+              if (!String(elCln.value || '').trim() || !isRowInCurrentClinic(rowData)) {
+                showToast('ไม่สามารถย้ายนัดของคลินิกอื่นได้ กรุณาเลือกคลินิกให้ตรงกับรายการนัดก่อน', 'warning');
+                return;
+              }
               const actor = initialDct || currentUser?.dct || '';
               const res = await openRescheduleOappModal({
                 oappId: rowData.id,
