@@ -4541,10 +4541,13 @@ export async function mountBookingWidget(container, options = {}) {
       rowFormatter: (row) => {
         const el = row.getElement();
         const rowData = row.getData();
-        el.classList.remove('appt-row-arrived', 'appt-row-slot', 'appt-row-overdue', 'appt-row-legacy', 'appt-row-past');
+        el.classList.remove('appt-row-arrived', 'appt-row-slot', 'appt-row-overdue', 'appt-row-legacy', 'appt-row-past', 'appt-row-cur-clinic');
         el.classList.add(getAppointmentRowClass(rowData));
         if (isPastAppointmentDate(rowData.fudate)) {
           el.classList.add('appt-row-past');
+        }
+        if (String(elCln.value || '').trim() && isRowInCurrentClinic(rowData)) {
+          el.classList.add('appt-row-cur-clinic');
         }
       },
       columns: [

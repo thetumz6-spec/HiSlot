@@ -2283,6 +2283,31 @@ tr.appt-row-past:hover,
   opacity: 0.92;
 }
 
+/* Active highlight for appointment rows matching the currently selected clinic */
+.tabulator-row.appt-row-cur-clinic {
+  position: relative;
+  box-shadow: inset 0 1px 0 rgba(217, 70, 239, 0.35), inset 0 -1px 0 rgba(217, 70, 239, 0.35);
+  font-weight: 600;
+}
+.tabulator-row.appt-row-cur-clinic .tabulator-cell:first-child {
+  box-shadow: inset 4px 0 0 #d946ef !important;
+}
+.tabulator-row.appt-row-cur-clinic.appt-row-arrived,
+.tabulator-row.appt-row-cur-clinic.appt-row-arrived .tabulator-cell,
+.tabulator-row.appt-row-cur-clinic.appt-row-legacy,
+.tabulator-row.appt-row-cur-clinic.appt-row-legacy .tabulator-cell {
+  background-color: #fdf4ff !important;
+}
+.tabulator-row.appt-row-cur-clinic.appt-row-arrived:hover,
+.tabulator-row.appt-row-cur-clinic.appt-row-arrived:hover .tabulator-cell,
+.tabulator-row.appt-row-cur-clinic.appt-row-legacy:hover,
+.tabulator-row.appt-row-cur-clinic.appt-row-legacy:hover .tabulator-cell {
+  background-color: #fae8ff !important;
+}
+.tabulator-row.appt-row-cur-clinic.appt-row-past {
+  opacity: 0.85;
+}
+
 /* Highlighted active dropdown option for keyboard ArrowUp/Down */
 .search-result-item.is-active {
   background: #e0f2fe;
