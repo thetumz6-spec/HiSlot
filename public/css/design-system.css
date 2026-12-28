@@ -1213,6 +1213,9 @@ a { color: var(--primary); text-decoration: none; }
   text-overflow: ellipsis !important;
   line-height: 1.35;
 }
+.tabulator-row .tabulator-cell:first-child {
+  border-left: none !important;
+}
 .tabulator .tabulator-header .tabulator-col .tabulator-col-title {
   white-space: nowrap !important;
   text-overflow: clip !important;
