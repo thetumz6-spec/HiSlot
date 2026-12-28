@@ -1,6 +1,6 @@
 import { config } from '../config/env.js';
 import { query } from '../db/pool.js';
-import { getTodayYmd, intToTimeStr, toYmd } from '../utils/hi-rules.js';
+import { DEFAULT_CLINIC_CONTACT_TEL, getTodayYmd, intToTimeStr, toYmd } from '../utils/hi-rules.js';
 
 const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const THAI_DAYS_FULL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
@@ -121,6 +121,22 @@ async function getMorpromToken(cfg, forceRefresh = false) {
   return freshToken;
 }
 
+function extractStartHhmm(val) {
+  const m = String(val || '').match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return '';
+  return `${String(Number(m[1])).padStart(2, '0')}:${m[2]}`;
+}
+
+function subtractMinutesHhmm(timeStr, mins) {
+  const m = String(timeStr || '').match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return '';
+  const total = Number(m[1]) * 60 + Number(m[2]) - Math.max(0, Number(mins || 0));
+  const clamped = Math.max(0, total);
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 /**
  * Build LINE Flex Bubble adapted for Hospital Appointment Notification (NO footer URL / NO QR)
  */
@@ -133,7 +149,7 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
   const doctorName = payload.doctorName || '';
   const isSlot = Boolean(payload.isSlot);
   const fudateText = formatThaiFullDayDate(payload.fudate);
-  const telText = payload.tel || '045-424250 ต่อ 3';
+  const telText = String(payload.tel || '').trim() || DEFAULT_CLINIC_CONTACT_TEL;
 
   // Determine earliest arrival time & step list (LAB -> X-RAY -> Clinic)
   const steps = [];
@@ -141,7 +157,8 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
     const labTime = payload.labTime || payload.labs[0]?.time || '07:00';
     const labNames = payload.labs.map(l => l.name || l.labname || l.code).filter(Boolean).join(', ');
     steps.push({
-      sort: Number(String(labTime).replace(':', '')) || 700,
+      sort: Number(String(labTime).replace(/[:.]/g, '')) || 700,
+      rawTime: extractStartHhmm(labTime) || '07:00',
       time: `${labTime} น.`,
       label: `เจาะเลือด (LAB): ${labNames || 'ตามรายการสั่งตรวจ'}`,
       color: '#b45309',
@@ -151,28 +168,50 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
     const xrTime = payload.xrayTime || payload.xrays[0]?.time || '08:00';
     const xrNames = payload.xrays.map(x => x.name || x.xryname || x.code).filter(Boolean).join(', ');
     steps.push({
-      sort: Number(String(xrTime).replace(':', '')) || 800,
+      sort: Number(String(xrTime).replace(/[:.]/g, '')) || 800,
+      rawTime: extractStartHhmm(xrTime) || '08:00',
       time: `${xrTime} น.`,
       label: `เอกซเรย์ (X-RAY): ${xrNames || 'ตามรายการสั่งตรวจ'}`,
       color: '#3730a3',
     });
   }
+  const mainStartHhmm = extractStartHhmm(payload.slotLabel) || intToTimeStr(payload.futime) || extractStartHhmm(payload.futimeStr) || '09:00';
   const mainTimeStr = payload.slotLabel
     ? `${String(payload.slotLabel).replace(/\s*-\s*/g, ' - ')} น.`
-    : `${intToTimeStr(payload.futime) || payload.futimeStr || '09:00'} น.`;
+    : `${mainStartHhmm} น.`;
   const mainSort = Number(payload.futime || 900);
   steps.push({
     sort: mainSort,
+    rawTime: mainStartHhmm,
     time: mainTimeStr,
     label: `พบแพทย์: ${clinicName}`,
     color: '#15803d',
   });
   steps.sort((a, b) => a.sort - b.sort);
 
-  const firstArrivalTime = steps[0]?.time || mainTimeStr;
-  const firstArrivalHint = steps.length > 1 ? 'เวลานัดหมายแรก' : 'เวลานัดหมาย';
+  const regMinsRaw = payload.registerBeforeMins !== undefined ? payload.registerBeforeMins : config.registerBeforeMins;
+  const regMins = Number.isFinite(Number(regMinsRaw)) ? Math.max(0, Math.round(Number(regMinsRaw))) : 30;
+  const earliestRawTime = steps[0]?.rawTime || mainStartHhmm;
+  const regTime = regMins > 0 ? subtractMinutesHhmm(earliestRawTime, regMins) : '';
 
-  const descAll = `${payload.dscrptn || ''} ${payload.printInstruction || ''}`;
+  const heroTimeLabel = regTime ? 'มาลงทะเบียน' : (steps.length > 1 ? 'เวลานัดหมายแรก' : 'เวลานัดหมาย');
+  const heroTimeDisplay = regTime ? `${regTime} น.` : (steps[0]?.time || mainTimeStr);
+
+  // Append clinic 0 (รายละเอียดเพิ่มเติม / อื่นๆ) after calculating earliest arrival time
+  const clinic0Notes = Array.isArray(payload.notes)
+    ? payload.notes.map(n => String(n?.dscrptn || n?.name || n || '').trim()).filter(Boolean)
+    : [];
+  if (clinic0Notes.length > 0) {
+    steps.push({
+      sort: 99999,
+      rawTime: '',
+      time: 'คลินิก 0',
+      label: `รายละเอียดเพิ่มเติม: ${clinic0Notes.join(' / ')}`,
+      color: '#0369a1',
+    });
+  }
+
+  const descAll = `${payload.dscrptn || ''} ${clinic0Notes.join(' ')} ${payload.printInstruction || ''}`;
   const isFasting = (descAll.includes('งดอาหาร') || descAll.includes('งดน้ำ')) && !descAll.includes('ไม่ต้องงด');
   const isNonFasting = descAll.includes('ไม่ต้องงด');
 
@@ -247,7 +286,7 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
         type: 'text',
         text: 'วันนัดหมายครั้งต่อไป',
         weight: 'bold',
-        size: 'xs',
+        size: 'md',
         color: '#b91c1c',
         align: 'center',
       },
@@ -261,11 +300,25 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
         wrap: true,
       },
       {
+        type: 'separator',
+        color: '#e2c98d',
+        margin: 'sm',
+      },
+      {
         type: 'text',
-        text: `${firstArrivalHint}: ${firstArrivalTime}`,
+        text: heroTimeLabel,
         weight: 'bold',
-        size: 'lg',
+        size: 'md',
         color: '#0f2c59',
+        align: 'center',
+        margin: 'sm',
+      },
+      {
+        type: 'text',
+        text: heroTimeDisplay,
+        weight: 'bold',
+        size: 'xxl',
+        color: '#b91c1c',
         align: 'center',
         wrap: true,
       },
@@ -345,18 +398,37 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
   // Footer Notice inside body (NO trailing URL button)
   bodyContents.push(
     {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#e0effa',
+      cornerRadius: '8px',
+      paddingAll: '8px',
+      margin: 'md',
+      contents: [
+        {
+          type: 'text',
+          text: `สอบถามเพิ่มเติม : ${telText}`,
+          weight: 'bold',
+          size: 'xs',
+          color: '#0f2c59',
+          align: 'center',
+          wrap: true,
+        },
+      ],
+    },
+    {
       type: 'text',
       text: '*กรุณามาตรงเวลานัด เพื่อความสะดวกและรักษาสิทธิ์การรับบริการของท่าน*',
       weight: 'bold',
       size: 'xxs',
       color: '#0f2c59',
       align: 'center',
-      margin: 'md',
+      margin: 'sm',
       wrap: true,
     },
     {
       type: 'text',
-      text: `${hospName} | สอบถามเพิ่มเติม: ${telText}`,
+      text: hospName,
       size: 'xxs',
       color: '#64748b',
       align: 'center',
@@ -387,7 +459,7 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
 
   return {
     type: 'flex',
-    altText: `แจ้งเตือนนัดหมาย ${hospName} — ${fudateText} เวลา ${firstArrivalTime}`,
+    altText: `แจ้งเตือนนัดหมาย ${hospName} — ${fudateText} ${heroTimeLabel} ${heroTimeDisplay}`,
     contents: bubble,
   };
 }

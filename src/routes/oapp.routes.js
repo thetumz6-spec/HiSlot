@@ -824,6 +824,14 @@ export default async function oappRoutes(fastify) {
             })),
             labTime: intToTimeStr(labTimeInt),
             xrayTime: intToTimeStr(xrayTimeInt),
+            notes: otherClinics
+              .filter(oc => encodeClinicForOapp(oc.cln) === '0')
+              .map(oc => ({
+                code: '0',
+                dscrptn: sanitizeTis620Text(oc.dscrptn || '', 90),
+                time: oc.futime ? intToTimeStr(timeStrToInt(oc.futime)) : '',
+              }))
+              .filter(n => n.dscrptn),
             dscrptn,
             printInstruction: slotRow?.print_instruction || '',
           });
@@ -844,12 +852,18 @@ export default async function oappRoutes(fastify) {
     };
   });
 
+  function isClinicZeroCode(code) {
+    const s = String(code || '').trim();
+    return s === '0' || s === '00100';
+  }
+
   async function classifySlipItems(ap, siblingRows) {
     const allExtra = [];
     const apCln = String(ap.oapp_cln || '').trim();
     const apIsLab = apCln.startsWith('7');
     const apIsXray = apCln.startsWith('8');
     const apIsPrcd = apCln.length >= 2 && apCln.startsWith('2');
+    const apIsNote0 = isClinicZeroCode(apCln);
 
     if (apIsLab || apIsXray || apIsPrcd) {
       allExtra.push({
@@ -871,13 +885,16 @@ export default async function oappRoutes(fastify) {
       });
     }
 
-    // Resolve missing/code-only LAB & X-RAY descriptions from hi.lab / hi.xray
+    // Resolve missing/code-only LAB & X-RAY descriptions from hi.lab / hi.xray, and clinic 0 name from hi.cln
     const needLabCodes = [];
     const needXrayCodes = [];
+    let hasNote0 = apIsNote0;
     for (const r of allExtra) {
       const desc = String(r.dscrptn || '').trim();
       const isMissingOrCode = !desc || desc === r.cln;
-      if (isMissingOrCode && r.cln.startsWith('7') && r.cln.length >= 2) {
+      if (isClinicZeroCode(r.cln)) {
+        hasNote0 = true;
+      } else if (isMissingOrCode && r.cln.startsWith('7') && r.cln.length >= 2) {
         needLabCodes.push(r.cln.slice(1));
       } else if (isMissingOrCode && r.cln.startsWith('8') && r.cln.length >= 2) {
         needXrayCodes.push(r.cln.slice(1));
@@ -886,6 +903,7 @@ export default async function oappRoutes(fastify) {
 
     const labNameMap = new Map();
     const xrayNameMap = new Map();
+    let clinic0Name = 'รายละเอียดเพิ่มเติม / อื่นๆ';
     await Promise.all([
       needLabCodes.length
         ? query(
@@ -899,18 +917,38 @@ export default async function oappRoutes(fastify) {
             [...new Set(needXrayCodes)]
           ).then(rows => rows.forEach(r => { if (r.name) xrayNameMap.set(r.code, r.name); })).catch(() => {})
         : Promise.resolve(),
+      hasNote0
+        ? query(
+            `SELECT TRIM(dspname) AS dspname, TRIM(namecln) AS namecln FROM cln WHERE BINARY cln IN ('0', '00100') LIMIT 1`
+          ).then(rows => {
+            const nm = (rows[0]?.dspname || rows[0]?.namecln || '').trim();
+            if (nm) clinic0Name = nm;
+          }).catch(() => {})
+        : Promise.resolve(),
     ]);
 
     const labs = [];
     const xrays = [];
     const prcds = [];
+    const notes = [];
 
     for (const r of allExtra) {
       const code = r.cln;
       const desc = String(r.dscrptn || '').trim();
       const time = intToTimeStr(r.futime);
 
-      if (code.startsWith('7')) {
+      if (isClinicZeroCode(code)) {
+        const detail = (desc && desc !== code) ? desc : '';
+        notes.push({
+          id: r.id,
+          code,
+          clinicName: clinic0Name,
+          name: detail || clinic0Name,
+          dscrptn: detail,
+          fudate: r.fudate,
+          time,
+        });
+      } else if (code.startsWith('7')) {
         const subCode = code.length >= 2 ? code.slice(1) : '';
         const resolvedName = (desc && desc !== code)
           ? desc
@@ -931,10 +969,13 @@ export default async function oappRoutes(fastify) {
       apIsLab,
       apIsXray,
       apIsPrcd,
+      apIsNote0,
       apIsClinic: !apIsLab && !apIsXray && !apIsPrcd,
+      clinic0Name,
       labs,
       xrays,
       prcds,
+      notes,
     };
   }
 
@@ -975,25 +1016,32 @@ export default async function oappRoutes(fastify) {
          FROM oapp
          WHERE hn = ? AND fudate = ? AND id != ?
            AND (
-             LEFT(TRIM(cln), 1) IN ('7','8')
+             TRIM(cln) IN ('0', '00100')
+             OR LEFT(TRIM(cln), 1) IN ('7','8')
              OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
            )
-         ORDER BY cln ASC`,
+         ORDER BY cln ASC, id ASC`,
         [ap.hn, ap.fudate, ap.id]
       ),
     ]);
 
-    const { apIsLab, apIsXray, labs, xrays, prcds } = await classifySlipItems(ap, siblingRows);
+    const { apIsLab, apIsXray, apIsNote0, clinic0Name, labs, xrays, prcds, notes } = await classifySlipItems(ap, siblingRows);
 
     // Fallback clinic name from hi.cln if not in slot_clinic
     let clinicName = clinicRows[0]?.clinic_name || '';
     if (!clinicName) {
-      const c2 = await query('SELECT dspname, namecln FROM cln WHERE BINARY cln = ? LIMIT 1', [ap.oapp_cln]);
+      const c2 = await query(
+        `SELECT dspname, namecln FROM cln
+         WHERE BINARY cln = ? OR (LENGTH(?) = 1 AND BINARY cln = CONCAT(?, '0100'))
+         LIMIT 1`,
+        [ap.oapp_cln, ap.oapp_cln, ap.oapp_cln]
+      );
       clinicName = (c2[0]?.dspname || c2[0]?.namecln || '').trim();
     }
     if (!clinicName) {
       if (apIsLab) clinicName = 'คลินิกชันสูตร / ห้องปฏิบัติการ (LAB)';
       else if (apIsXray) clinicName = 'คลินิกเอกซเรย์ / รังสีวิทยา (X-RAY)';
+      else if (apIsNote0) clinicName = clinic0Name || 'รายละเอียดเพิ่มเติม / อื่นๆ';
       else clinicName = ap.oapp_cln;
     }
 
@@ -1029,6 +1077,7 @@ export default async function oappRoutes(fastify) {
         labs,
         xrays,
         prcds,
+        notes,
       },
     };
   });
@@ -1075,10 +1124,11 @@ export default async function oappRoutes(fastify) {
          FROM oapp
          WHERE hn = ? AND fudate = ? AND id != ?
            AND (
-             LEFT(TRIM(cln), 1) IN ('7','8')
+             TRIM(cln) IN ('0', '00100')
+             OR LEFT(TRIM(cln), 1) IN ('7','8')
              OR (LENGTH(TRIM(cln)) >= 2 AND LEFT(TRIM(cln), 1) = '2')
            )
-         ORDER BY cln ASC`,
+         ORDER BY cln ASC, id ASC`,
         [ap.hn, ap.fudate, ap.id]
       ),
       ap.vn
@@ -1086,16 +1136,22 @@ export default async function oappRoutes(fastify) {
         : Promise.resolve([]),
     ]);
 
-    const { apIsClinic, apIsLab, apIsXray, labs, xrays, prcds } = await classifySlipItems(ap, siblingRows);
+    const { apIsClinic, apIsLab, apIsXray, apIsNote0, clinic0Name, labs, xrays, prcds, notes } = await classifySlipItems(ap, siblingRows);
 
     let clinicName = clinicRows[0]?.clinic_name || '';
     if (!clinicName) {
-      const c2 = await query('SELECT dspname, namecln FROM cln WHERE BINARY cln = ? LIMIT 1', [ap.oapp_cln]);
+      const c2 = await query(
+        `SELECT dspname, namecln FROM cln
+         WHERE BINARY cln = ? OR (LENGTH(?) = 1 AND BINARY cln = CONCAT(?, '0100'))
+         LIMIT 1`,
+        [ap.oapp_cln, ap.oapp_cln, ap.oapp_cln]
+      );
       clinicName = (c2[0]?.dspname || c2[0]?.namecln || '').trim();
     }
     if (!clinicName) {
       if (apIsLab) clinicName = 'คลินิกชันสูตร / ห้องปฏิบัติการ (LAB)';
       else if (apIsXray) clinicName = 'คลินิกเอกซเรย์ / รังสีวิทยา (X-RAY)';
+      else if (apIsNote0) clinicName = clinic0Name || 'รายละเอียดเพิ่มเติม / อื่นๆ';
       else clinicName = String(ap.oapp_cln || '').trim();
     }
 
@@ -1136,6 +1192,7 @@ export default async function oappRoutes(fastify) {
         labs,
         xrays,
         prcds,
+        notes,
       }],
       advice: adviceRows[0]?.advice || '',
       printerName: request.user?.fullName || (dctInfo.recorderName !== '-' ? dctInfo.recorderName : dctInfo.doctorName),

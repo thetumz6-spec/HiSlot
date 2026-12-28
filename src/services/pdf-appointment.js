@@ -273,6 +273,26 @@ function buildChronologicalSteps(page) {
     });
   }
 
+  // Clinic 0 (รายละเอียดเพิ่มเติม / อื่นๆ)
+  if (page.notes && page.notes.length > 0) {
+    const clinic0Label = String(page.notes[0]?.clinicName || '').trim() || 'รายละเอียดเพิ่มเติม / อื่นๆ';
+    const noteDetails = page.notes
+      .map(n => String(n.dscrptn || n.name || '').trim())
+      .filter(Boolean);
+    steps.push({
+      kind: 'NOTE0',
+      rawTime: '',
+      sortTime: 99999,
+      tie: 4,
+      timeText: 'คลินิก 0',
+      badgeBg: '#e0f2fe',
+      badgeBorder: '#0284c7',
+      badgeColor: '#0369a1',
+      title: clinic0Label.includes('คลินิก 0') ? clinic0Label : `รายละเอียดเพิ่มเติม (${clinic0Label})`,
+      detail: noteDetails.length ? noteDetails.join('\n') : clinic0Label,
+    });
+  }
+
   steps.sort((a, b) => (a.sortTime - b.sortTime) || (a.tie - b.tie));
 
   return steps;
@@ -464,7 +484,7 @@ export async function generateAppointmentPdfBuffer({
 
     // Build chronological clinical steps first so the Hero Time shows "มาลงทะเบียน" before the earliest step (LAB / X-RAY / PRCD / Clinic)
     const steps = buildChronologicalSteps(page);
-    const firstStep = steps[0] || null;
+    const firstStep = steps.find(s => s.kind !== 'NOTE0') || steps[0] || null;
     const regMins = Number.isFinite(Number(registerBeforeMins))
       ? Math.max(0, Math.round(Number(registerBeforeMins)))
       : 30;
@@ -669,6 +689,7 @@ export async function generateAppointmentPdfBuffer({
     const combinedDesc = [
       ...(page.items || []).map(i => i.dscrptn || ''),
       ...(page.labs || []).map(l => l.name || ''),
+      ...(page.notes || []).map(n => n.dscrptn || n.name || ''),
       page.printInstruction || '',
     ].join(' ');
     const isFasting = (combinedDesc.includes('งดอาหาร') || combinedDesc.includes('งดน้ำ')) && !combinedDesc.includes('ไม่ต้องงด');

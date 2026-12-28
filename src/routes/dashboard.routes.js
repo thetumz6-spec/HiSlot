@@ -258,7 +258,7 @@ export default async function dashboardRoutes(fastify) {
 
     if (hns.length > 0) {
       const subRows = await query(
-        `SELECT o.hn, o.vn, o.cln, o.futime, o.dscrptn, o.slot_id,
+        `SELECT o.hn, o.vn, TRIM(o.cln) AS cln, o.futime, o.dscrptn, o.slot_id,
                 ss.cln AS slot_cln,
                 ov.cln AS visit_cln
          FROM oapp o
@@ -266,8 +266,11 @@ export default async function dashboardRoutes(fastify) {
          LEFT JOIN ovst ov ON ov.vn = o.vn AND o.vn > 0
          WHERE o.fudate = ?
            AND o.hn IN (${hns.map(() => '?').join(',')})
-           AND LENGTH(o.cln) >= 2
-           AND LEFT(o.cln, 1) IN ('7','8','2')`,
+           AND (
+             TRIM(o.cln) IN ('0', '00100')
+             OR (LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2'))
+           )
+         ORDER BY o.id ASC`,
         [requestedDate, ...hns]
       );
 
@@ -368,15 +371,19 @@ export default async function dashboardRoutes(fastify) {
       const otherLabMap = new Map(); // cln -> { cln, clinicName, count, time, items: [] }
       const xrays = [];
       const prcds = [];
+      const clinic0Notes = [];
       let labTime = '';
       let ownLabTime = '';
       let xrayTime = '';
 
       for (const sr of rawSubs) {
-        const prefix = String(sr.cln).charAt(0);
-        const label = sr.dscrptn ? sr.dscrptn.trim() : sr.cln;
+        const clnCode = String(sr.cln || '').trim();
+        const prefix = clnCode.charAt(0);
+        const label = sr.dscrptn ? sr.dscrptn.trim() : clnCode;
         const tStr = intToTimeStr(sr.futime);
-        if (prefix === '7') {
+        if (clnCode === '0' || clnCode === '00100') {
+          clinic0Notes.push(sr.dscrptn ? sr.dscrptn.trim() : 'รายละเอียดเพิ่มเติม / อื่นๆ');
+        } else if (prefix === '7') {
           labs.push(label);
           if (!labTime && tStr) labTime = tStr;
           const ownerCln = sr.canonSlotCln || sr.canonVisitCln || '';
@@ -439,6 +446,7 @@ export default async function dashboardRoutes(fastify) {
         xrays,
         xrayTime,
         prcds,
+        clinic0Notes,
       };
     });
 

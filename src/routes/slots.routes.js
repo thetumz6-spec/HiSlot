@@ -849,14 +849,18 @@ export default async function slotsRoutes(fastify) {
     if (hns.length > 0) {
       const [subRows, slotClinicsAll] = await Promise.all([
         query(
-          `SELECT o.hn, LEFT(o.cln, 1) AS pfx, o.dscrptn,
+          `SELECT o.hn, TRIM(o.cln) AS cln, LEFT(TRIM(o.cln), 1) AS pfx, o.dscrptn,
                   ss.cln AS slot_cln,
                   ov.cln AS visit_cln
            FROM oapp o
            LEFT JOIN slot_setup ss ON ss.id = o.slot_id
            LEFT JOIN ovst ov ON ov.vn = o.vn AND o.vn > 0
            WHERE o.fudate = ? AND o.hn IN (${hns.map(() => '?').join(',')})
-             AND LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2')`,
+             AND (
+               TRIM(o.cln) IN ('0', '00100')
+               OR (LENGTH(o.cln) >= 2 AND LEFT(o.cln, 1) IN ('7','8','2'))
+             )
+           ORDER BY o.id ASC`,
           [date, ...hns]
         ),
         query('SELECT cln, oapp_cln_code, clinic_name FROM slot_clinic'),
@@ -903,10 +907,14 @@ export default async function slotsRoutes(fastify) {
             otherLabsMap: new Map(),
             xray: 0,
             prcd: 0,
+            clinic0Notes: [],
           });
         }
         const m = subMap.get(sr.hn);
-        if (sr.pfx === '7') {
+        const clnCode = String(sr.cln || '').trim();
+        if (clnCode === '0' || clnCode === '00100') {
+          m.clinic0Notes.push(String(sr.dscrptn || '').trim() || 'รายละเอียดเพิ่มเติม / อื่นๆ');
+        } else if (sr.pfx === '7') {
           m.lab += 1;
           const ownerCln = normCln(sr.slot_cln) || normCln(sr.visit_cln) || '';
           if (ownerCln === targetCanonCln) {
@@ -943,6 +951,7 @@ export default async function slotsRoutes(fastify) {
           otherLabsMap: new Map(),
           xray: 0,
           prcd: 0,
+          clinic0Notes: [],
         };
         const ft = Number(r.futime || 0);
         const ftText = ft > 0 ? `${String(ft).padStart(4, '0').slice(0, 2)}:${String(ft).padStart(4, '0').slice(2, 4)}` : '-';
@@ -971,6 +980,7 @@ export default async function slotsRoutes(fastify) {
           otherClinicLabs: [...sub.otherLabsMap.values()],
           xrayCount: sub.xray,
           prcdCount: sub.prcd,
+          clinic0Notes: sub.clinic0Notes || [],
         };
       }),
     };
