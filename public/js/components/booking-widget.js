@@ -290,7 +290,7 @@ export async function mountBookingWidget(container, options = {}) {
               </div>
               <div class="form-group">
                 <label class="form-label">VN</label>
-                <input id="bw-vn" class="form-control font-mono" placeholder="ดึงอัตโนมัติจาก Visit ล่าสุด" value="${escapeHtml(initialVn)}" readonly tabindex="-1" style="background:#f8fafc; cursor:default;" autocomplete="off">
+                <input id="bw-vn" class="form-control font-mono" placeholder="ดึงอัตโนมัติจาก Visit ล่าสุด" value="${escapeHtml(initialVn)}" readonly tabindex="-1" data-enter-skip="1" style="background:#f8fafc; cursor:default;" autocomplete="off">
               </div>
               <div class="form-group">
                 <button id="bw-btn-lookup" type="button" class="btn btn-primary" style="width:100%;">ค้นหาผู้ป่วย (Enter)</button>
@@ -3288,12 +3288,12 @@ export async function mountBookingWidget(container, options = {}) {
     };
   });
 
-  // ================= MULTI-VN SAME-DAY PICKER MODAL =================
+  // ================= MULTI-CLINIC TODAY VISIT PICKER MODAL =================
   function openVisitPickerModal(patient, visits, currentVn = null) {
     return new Promise((resolve) => {
       document.querySelectorAll('.bw-visit-picker-modal').forEach(el => el.remove());
 
-      const vstDate = visits[0]?.vstdate || '';
+      const vstDate = visits[0]?.vstdate || todayYmd;
       let activeIdx = Math.max(0, visits.findIndex(v => Number(v.vn) === Number(currentVn)));
 
       const backdrop = document.createElement('div');
@@ -3301,45 +3301,63 @@ export async function mountBookingWidget(container, options = {}) {
       backdrop.setAttribute('role', 'dialog');
       backdrop.setAttribute('aria-modal', 'true');
       backdrop.innerHTML = `
-        <div class="modal-box" style="max-width:580px;">
+        <div class="modal-box" style="max-width:780px; width:95%;">
           <div class="modal-header">
             <div>
-              <h3 class="card-title" style="margin:0;">เลือก Visit (VN) ของผู้ป่วย</h3>
+              <h3 class="card-title" style="margin:0;">เลือกคลินิก / Visit (VN) ของวันนี้</h3>
               <div class="text-sm text-muted" style="margin-top:0.15rem;">
                 HN <strong class="font-mono">${escapeHtml(patient?.hn || '-')}</strong>
                 ${escapeHtml(patient?.fullName || '')}
-                • พบ <strong>${visits.length} Visit</strong> วันที่ ${escapeHtml(formatThaiDate(vstDate, true))}
+                • พบลงทะเบียน <strong>${visits.length} รายการ</strong> วันนี้ (${escapeHtml(formatThaiDate(vstDate, true))})
               </div>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" id="bw-vp-close" aria-label="ปิด">&times;</button>
           </div>
-          <div class="modal-body" style="padding:0.85rem 1rem;">
+          <div class="modal-body" style="padding:0.85rem 1rem; max-height:68vh; overflow:auto;">
             <div class="text-sm text-muted" style="margin-bottom:0.6rem;">
-              กรุณาเลือกคลินิก / VN ที่ต้องการใช้ลงนัด (คลิกหรือกดลูกศร ↑/↓ + Enter)
+              ผู้ป่วยมีการลงทะเบียนหลายคลินิกในวันนี้ กรุณาเลือกรายการที่ต้องการใช้ลงนัด (คลิกแถว หรือกดลูกศร ↑/↓ + Enter)
             </div>
-            <div id="bw-vp-list" style="display:flex; flex-direction:column; gap:0.5rem;">
-              ${visits.map((v, idx) => {
-                const isSlotCln = Boolean(v.slotCln);
-                return `
-                  <button type="button" class="bw-vp-item" data-vp-idx="${idx}"
-                    style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; width:100%; text-align:left; padding:0.7rem 0.85rem; border-radius:10px; border:1.5px solid #cbd5e1; background:#fff; cursor:pointer; transition:all 0.14s;">
-                    <div style="min-width:0; flex:1;">
-                      <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
-                        <span class="badge badge-neutral font-mono" style="font-size:0.75rem;">${idx + 1}</span>
-                        <strong style="font-size:0.96rem; color:#0f172a;">${escapeHtml(v.clinicName || v.cln || '-')}</strong>
-                        <span class="text-muted font-mono" style="font-size:0.78rem;">(${escapeHtml(v.cln || '-')})</span>
-                        ${isSlotCln ? '<span class="badge badge-success" style="font-size:0.72rem;">ระบบ Slot</span>' : ''}
-                      </div>
-                      <div class="text-sm text-muted" style="margin-top:0.25rem; display:flex; gap:0.75rem; flex-wrap:wrap;">
-                        <span>VN: <strong class="font-mono" style="color:#0369a1;">${escapeHtml(v.vn)}</strong></span>
-                        ${v.vsttimeText ? `<span>เวลา: <strong class="font-mono">${escapeHtml(v.vsttimeText)} น.</strong></span>` : ''}
-                        ${v.dctName && v.dctName !== '-' ? `<span>แพทย์: <strong>${escapeHtml(v.dctName)}</strong></span>` : ''}
-                      </div>
-                    </div>
-                    <span class="btn btn-sm btn-primary" style="pointer-events:none; flex-shrink:0;">เลือก</span>
-                  </button>
-                `;
-              }).join('')}
+            <div style="border:1px solid var(--border); border-radius:8px; overflow-x:auto;">
+              <table class="day-patients-table" id="bw-vp-table" style="margin:0; width:100%;">
+                <thead>
+                  <tr>
+                    <th class="col-fit" style="text-align:center;">#</th>
+                    <th class="col-fit" style="text-align:center;">เวลาลงทะเบียน</th>
+                    <th class="col-fit" style="text-align:center;">รหัส cln</th>
+                    <th>ชื่อคลินิก</th>
+                    <th class="col-fit" style="text-align:center;">VN</th>
+                    <th class="col-fit" style="text-align:center;">HN</th>
+                    <th class="col-fit" style="text-align:center;">เลือก</th>
+                  </tr>
+                </thead>
+                <tbody id="bw-vp-list">
+                  ${visits.map((v, idx) => {
+                    const isSlotCln = Boolean(v.slotCln);
+                    const regTime = v.vsttimeFull || v.vsttimeText || '-';
+                    const rowHn = v.hn || patient?.hn || '-';
+                    return `
+                      <tr class="bw-vp-item" data-vp-idx="${idx}" tabindex="0" style="cursor:pointer; transition:background 0.12s;">
+                        <td class="col-fit font-mono" style="text-align:center;">
+                          <span class="badge badge-neutral font-mono" style="font-size:0.74rem;">${idx + 1}</span>
+                        </td>
+                        <td class="col-fit font-mono" style="text-align:center; font-weight:600; white-space:nowrap;">${escapeHtml(regTime)}</td>
+                        <td class="col-fit font-mono" style="text-align:center; font-weight:700; color:#334155;">${escapeHtml(v.cln || '-')}</td>
+                        <td>
+                          <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                            <strong style="color:#0f172a;">${escapeHtml(v.clinicName || v.cln || '-')}</strong>
+                            ${isSlotCln ? '<span class="badge badge-success" style="font-size:0.7rem;">ระบบ Slot</span>' : ''}
+                          </div>
+                        </td>
+                        <td class="col-fit font-mono" style="text-align:center; font-weight:700; color:#0369a1;">${escapeHtml(v.vn)}</td>
+                        <td class="col-fit font-mono" style="text-align:center; color:#334155;">${escapeHtml(rowHn)}</td>
+                        <td class="col-fit" style="text-align:center;">
+                          <button type="button" class="btn btn-sm btn-primary bw-vp-pick-btn" data-vp-idx="${idx}">เลือก</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
             </div>
           </div>
           <div class="modal-footer" style="justify-content:flex-end;">
@@ -3348,13 +3366,13 @@ export async function mountBookingWidget(container, options = {}) {
         </div>
       `;
 
-      const items = [...backdrop.querySelectorAll('.bw-vp-item')];
+      const rows = [...backdrop.querySelectorAll('tr.bw-vp-item')];
       const highlight = () => {
-        items.forEach((btn, idx) => {
+        rows.forEach((tr, idx) => {
           const isAct = idx === activeIdx;
-          btn.style.borderColor = isAct ? '#0284c7' : '#cbd5e1';
-          btn.style.background = isAct ? '#f0f9ff' : '#fff';
-          btn.style.boxShadow = isAct ? '0 0 0 2px rgba(2,132,199,0.18)' : 'none';
+          tr.style.background = isAct ? '#e0f2fe' : '';
+          tr.style.outline = isAct ? '2px solid #0284c7' : '';
+          tr.style.outlineOffset = isAct ? '-2px' : '';
         });
       };
 
@@ -3377,13 +3395,13 @@ export async function mountBookingWidget(container, options = {}) {
           e.stopPropagation();
           activeIdx = (activeIdx + 1) % visits.length;
           highlight();
-          items[activeIdx]?.focus();
+          rows[activeIdx]?.focus();
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopPropagation();
           activeIdx = (activeIdx - 1 + visits.length) % visits.length;
           highlight();
-          items[activeIdx]?.focus();
+          rows[activeIdx]?.focus();
         } else if (e.key === 'Enter') {
           e.preventDefault();
           e.stopPropagation();
@@ -3398,9 +3416,15 @@ export async function mountBookingWidget(container, options = {}) {
         }
       };
 
-      items.forEach((btn, idx) => {
-        btn.onmouseenter = () => { activeIdx = idx; highlight(); };
-        btn.onclick = () => cleanup(visits[idx]);
+      rows.forEach((tr, idx) => {
+        tr.onmouseenter = () => { activeIdx = idx; highlight(); };
+        tr.onclick = () => cleanup(visits[idx]);
+      });
+      backdrop.querySelectorAll('.bw-vp-pick-btn').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          cleanup(visits[Number(btn.dataset.vpIdx)]);
+        };
       });
 
       backdrop.querySelector('#bw-vp-close').onclick = () => cleanup(null);
@@ -3410,7 +3434,7 @@ export async function mountBookingWidget(container, options = {}) {
       document.addEventListener('keydown', onKeyDown, true);
       document.body.appendChild(backdrop);
       highlight();
-      setTimeout(() => items[activeIdx]?.focus(), 20);
+      setTimeout(() => rows[activeIdx]?.focus(), 20);
     });
   }
 
@@ -3433,14 +3457,16 @@ export async function mountBookingWidget(container, options = {}) {
       if (effectiveCln) qs.set('cln', effectiveCln);
 
       const data = await api(`/api/oapp/patient-context?${qs.toString()}`);
-      const sameDayVisits = Array.isArray(data.sameDayVisits) ? data.sameDayVisits : [];
-      state.sameDayVisits = sameDayVisits;
+      const todayVisits = Array.isArray(data.todayVisits)
+        ? data.todayVisits
+        : (Array.isArray(data.sameDayVisits) ? data.sameDayVisits : []);
+      state.sameDayVisits = todayVisits;
 
-      // If interactive search (Admin / manual lookup) and patient has 2+ VNs on the same day, prompt user to pick clinic/VN
+      // If interactive search (manual HN lookup) and patient registered multiple clinics/visits today, prompt user to pick
       let selectedVisit = data.visit;
       let pickedClinicCln = '';
-      if (interactive && !hideAllPatientInputs && !vn && sameDayVisits.length >= 2) {
-        const chosen = await openVisitPickerModal(data.patient, sameDayVisits, data.visit?.vn);
+      if (interactive && !hideAllPatientInputs && !vn && todayVisits.length >= 2) {
+        const chosen = await openVisitPickerModal(data.patient, todayVisits, data.visit?.vn);
         if (chosen) {
           selectedVisit = chosen;
           if (!lockCln && chosen.slotCln && state.clinics.some(c => c.cln === chosen.slotCln)) {
@@ -3509,10 +3535,10 @@ export async function mountBookingWidget(container, options = {}) {
             <span class="text-sm" style="color:#cbd5e1;">
               | สิทธิ: <strong style="color:#fff;">${escapeHtml(data.patient.pttypeName)}</strong>
               ${selectedVisit ? ` | VN <strong id="bw-banner-vn" style="color:#fff;">${escapeHtml(selectedVisit.vn)}</strong>` : ''}
-              ${(!hideAllPatientInputs && sameDayVisits.length >= 2) ? `
+              ${(!hideAllPatientInputs && todayVisits.length >= 2) ? `
                 <button type="button" id="bw-btn-switch-vn"
                   style="margin-left:0.25rem; padding:0.12rem 0.5rem; border-radius:999px; border:1px solid #38bdf8; background:rgba(56,189,248,0.18); color:#bae6fd; font-size:0.74rem; font-weight:700; cursor:pointer;"
-                  title="ผู้ป่วยมี ${sameDayVisits.length} VN ในวันเดียวกัน — คลิกเพื่อเปลี่ยน VN">เปลี่ยน VN (${sameDayVisits.length})</button>
+                  title="ผู้ป่วยลงทะเบียน ${todayVisits.length} รายการในวันนี้ — คลิกเพื่อเลือกคลินิก / VN">เปลี่ยน VN วันนี้ (${todayVisits.length})</button>
               ` : ''}
               ${(hideAllPatientInputs && clinicLabel) ? ` | คลินิก: <strong id="bw-banner-cln" style="color:#7dd3fc;">${escapeHtml(clinicLabel)}</strong>` : ''}
               ${dctLabel ? ` | ผู้นัด: <strong id="bw-banner-dct" style="color:#7dd3fc;" title="${escapeHtml(dctTitle)}">${escapeHtml(dctLabel)}</strong>` : ''}
@@ -3539,7 +3565,7 @@ export async function mountBookingWidget(container, options = {}) {
       const btnSwitchVn = card.querySelector('#bw-btn-switch-vn');
       if (btnSwitchVn) {
         btnSwitchVn.onclick = async () => {
-          const chosen = await openVisitPickerModal(data.patient, sameDayVisits, state.visit?.vn);
+          const chosen = await openVisitPickerModal(data.patient, todayVisits, state.visit?.vn);
           if (!chosen || Number(chosen.vn) === Number(state.visit?.vn)) return;
           const nextCln = (!lockCln && chosen.slotCln && state.clinics.some(c => c.cln === chosen.slotCln))
             ? chosen.slotCln

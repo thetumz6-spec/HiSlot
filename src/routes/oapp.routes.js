@@ -132,35 +132,35 @@ export default async function oappRoutes(fastify) {
       visit = latestOv[0] || null;
     }
 
-    // Fetch all visits of this HN on the same date as the selected/latest visit (for multi-VN same-day picker)
-    let sameDayVisitRows = [];
-    if (visit?.vstdate) {
-      sameDayVisitRows = await query(
-        `SELECT o.vn, o.hn,
-                DATE_FORMAT(o.vstdttm,'%Y-%m-%d %H:%i:%s') AS vstdttm,
-                DATE_FORMAT(o.vstdttm,'%Y-%m-%d') AS vstdate,
-                DATE_FORMAT(o.vstdttm,'%H:%i') AS vsttime_text,
-                DATE_FORMAT(o.vstdttm,'%H%i') AS vsttime_str,
-                TRIM(o.cln) AS cln, o.dct, o.an, o.pttype,
-                COALESCE(
-                  NULLIF(TRIM(sc.clinic_name), ''),
-                  NULLIF(TRIM(c1.dspname), ''),
-                  NULLIF(TRIM(c1.namecln), ''),
-                  NULLIF(TRIM(c2.dspname), ''),
-                  NULLIF(TRIM(c2.namecln), ''),
-                  TRIM(o.cln)
-                ) AS clinic_name
-         FROM ovst o
-         LEFT JOIN slot_clinic sc ON BINARY sc.cln = TRIM(o.cln) OR BINARY sc.oapp_cln_code = TRIM(o.cln)
-         LEFT JOIN cln c1 ON BINARY c1.cln = TRIM(o.cln)
-         LEFT JOIN cln c2 ON LENGTH(TRIM(o.cln)) = 1 AND BINARY c2.cln = CONCAT(TRIM(o.cln), '0100')
-         WHERE o.hn = ?
-           AND o.vstdttm >= CONCAT(?, ' 00:00:00')
-           AND o.vstdttm < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
-         ORDER BY o.vstdttm DESC, o.vn DESC`,
-        [hn, visit.vstdate, visit.vstdate]
-      );
-    }
+    const todayYmd = getTodayYmd();
+
+    // Fetch all visits of this HN registered TODAY (for multi-clinic/multi-VN today picker)
+    const sameDayVisitRows = await query(
+      `SELECT o.vn, o.hn,
+              DATE_FORMAT(o.vstdttm,'%Y-%m-%d %H:%i:%s') AS vstdttm,
+              DATE_FORMAT(o.vstdttm,'%Y-%m-%d') AS vstdate,
+              DATE_FORMAT(o.vstdttm,'%H:%i:%s') AS vsttime_full,
+              DATE_FORMAT(o.vstdttm,'%H:%i') AS vsttime_text,
+              DATE_FORMAT(o.vstdttm,'%H%i') AS vsttime_str,
+              TRIM(o.cln) AS cln, o.dct, o.an, o.pttype,
+              COALESCE(
+                NULLIF(TRIM(sc.clinic_name), ''),
+                NULLIF(TRIM(c1.dspname), ''),
+                NULLIF(TRIM(c1.namecln), ''),
+                NULLIF(TRIM(c2.dspname), ''),
+                NULLIF(TRIM(c2.namecln), ''),
+                TRIM(o.cln)
+              ) AS clinic_name
+       FROM ovst o
+       LEFT JOIN slot_clinic sc ON BINARY sc.cln = TRIM(o.cln)
+       LEFT JOIN cln c1 ON BINARY c1.cln = TRIM(o.cln)
+       LEFT JOIN cln c2 ON LENGTH(TRIM(o.cln)) = 1 AND BINARY c2.cln = CONCAT(TRIM(o.cln), '0100')
+       WHERE o.hn = ?
+         AND o.vstdttm >= CONCAT(?, ' 00:00:00')
+         AND o.vstdttm < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
+       ORDER BY o.vstdttm DESC, o.vn DESC`,
+      [hn, todayYmd, todayYmd]
+    );
 
     // Resolve canonical slot clinic from query cln or visit cln
     const slotClinics = await query('SELECT * FROM slot_clinic WHERE is_active = 1 ORDER BY sort_order ASC');
@@ -203,7 +203,6 @@ export default async function oappRoutes(fastify) {
     );
     const allApptRows = [...allApptRowsDesc].reverse();
 
-    const todayYmd = getTodayYmd();
     const upcomingCount = allApptRows.filter(r => r.fudate >= todayYmd).length;
     const past3mCount = allApptRows.filter(r => r.fudate < todayYmd).length;
     const dctMap = await resolveDctNameMap([
@@ -211,7 +210,11 @@ export default async function oappRoutes(fastify) {
       ...sameDayVisitRows.map(v => v.dct),
     ]);
 
-    const sameDayVisits = sameDayVisitRows.map(v => {
+    const seenVn = new Set();
+    const todayVisits = [];
+    for (const v of sameDayVisitRows) {
+      if (seenVn.has(v.vn)) continue;
+      seenVn.add(v.vn);
       const dctCode = String(v.dct || '').trim();
       const resolvedDct = dctMap.get(dctCode);
       const matchedSlotCln =
@@ -219,21 +222,23 @@ export default async function oappRoutes(fastify) {
         slotClinics.find(c => c.oapp_cln_code === v.cln) ||
         slotClinics.find(c => c.oapp_cln_code === encodeClinicForOapp(v.cln)) ||
         null;
-      return {
+      todayVisits.push({
         vn: v.vn,
+        hn: v.hn,
         an: v.an || 0,
         vstdttm: v.vstdttm,
         vstdate: v.vstdate,
         vsttime: Number(v.vsttime_str || 0),
         vsttimeText: v.vsttime_text || '',
+        vsttimeFull: v.vsttime_full || v.vsttime_text || '',
         cln: v.cln || '',
         slotCln: matchedSlotCln?.cln || '',
         clinicName: String(v.clinic_name || v.cln || '-').trim(),
         dct: dctCode,
         dctName: resolvedDct ? resolvedDct.short : (dctCode || '-'),
         pttype: v.pttype || '',
-      };
-    });
+      });
+    }
 
     const p = ptRows[0];
     return {
@@ -259,7 +264,8 @@ export default async function oappRoutes(fastify) {
             dct: visit.dct || '',
           }
         : null,
-      sameDayVisits,
+      todayVisits,
+      sameDayVisits: todayVisits,
       incomingCln,
       resolvedClinic,
       upcomingCount,
