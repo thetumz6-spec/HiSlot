@@ -162,7 +162,7 @@ export default async function masterRoutes(fastify) {
     };
   });
 
-  // Lab Routine sets from hi.rtnlfu + hi.rtnlfudt joined with hi.lab
+  // Lab Routine sets from hi.rtnlfu + hi.rtnlfudt AND hi.rtnl + hi.rtnldt joined with hi.lab
   fastify.get('/api/master/lab-routines', async () => {
     const loadRoutineSource = async (headTable, detailTable, orderSql) => {
       const rows = await query(
@@ -203,9 +203,12 @@ export default async function masterRoutes(fastify) {
       return Array.from(map.values()).map(({ _seen, ...rest }) => rest);
     };
 
-    const rtnlfu = await loadRoutineSource('rtnlfu', 'rtnlfudt', 'r.rtnno ASC');
+    const [rtnlfu, rtnl] = await Promise.all([
+      loadRoutineSource('rtnlfu', 'rtnlfudt', 'r.rtnno ASC'),
+      loadRoutineSource('rtnl', 'rtnldt', 'r.rtnno ASC'),
+    ]);
 
-    return { rtnl: [], rtnlfu };
+    return { rtnl, rtnlfu };
   });
 
   // Search XRAY items from hi.xray (oapp.cln = '8' + xrycode)

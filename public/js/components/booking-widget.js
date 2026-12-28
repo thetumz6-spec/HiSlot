@@ -1936,7 +1936,7 @@ export async function mountBookingWidget(container, options = {}) {
     }
   });
 
-  // ================= LAB ROUTINE PICKER MODAL (rtnlfu/rtnlfudt) =================
+  // ================= LAB ROUTINE PICKER MODAL (rtnlfu/rtnlfudt + rtnl/rtnldt) =================
   async function openLabRoutineModal() {
     document.querySelectorAll('.lab-routine-modal').forEach(el => el.remove());
 
@@ -1949,7 +1949,11 @@ export async function mountBookingWidget(container, options = {}) {
       }
     }
 
-    const data = state.labRoutinesCache || { rtnlfu: [] };
+    const data = state.labRoutinesCache || { rtnlfu: [], rtnl: [] };
+    const rtnlfuList = (data.rtnlfu || []).map(r => ({ ...r, _src: 'rtnlfu' }));
+    const rtnlList = (data.rtnl || []).map(r => ({ ...r, _src: 'rtnl' }));
+    const allList = [...rtnlfuList, ...rtnlList];
+    let activeSource = 'all';
 
     const allowedTimes = (state.selectedSlot?.labTimeOptions && state.selectedSlot.labTimeOptions.length)
       ? state.selectedSlot.labTimeOptions
@@ -1988,8 +1992,14 @@ export async function mountBookingWidget(container, options = {}) {
           </div>
           <div class="lrm-header-right">
             <div class="lrm-source-tabs" role="tablist" aria-label="แหล่งข้อมูล Routine Lab">
-              <button type="button" class="lrm-tab active" data-lrm-src="rtnlfu" role="tab" aria-selected="true">
-                Routine Lab นัด (rtnlfudt) <span class="lrm-tab-cnt">${(data.rtnlfu || []).length}</span>
+              <button type="button" class="lrm-tab active" data-lrm-src="all" role="tab" aria-selected="true">
+                ทั้งหมด <span class="lrm-tab-cnt">${allList.length}</span>
+              </button>
+              <button type="button" class="lrm-tab" data-lrm-src="rtnlfu" role="tab" aria-selected="false">
+                Routine นัด (rtnlfudt) <span class="lrm-tab-cnt">${rtnlfuList.length}</span>
+              </button>
+              <button type="button" class="lrm-tab" data-lrm-src="rtnl" role="tab" aria-selected="false">
+                Routine ทั่วไป (rtnldt) <span class="lrm-tab-cnt">${rtnlList.length}</span>
               </button>
             </div>
             <button type="button" class="btn btn-sm btn-outline" id="lrm-close" aria-label="ปิด">ปิด (Esc)</button>
@@ -2107,7 +2117,24 @@ export async function mountBookingWidget(container, options = {}) {
       r.onchange = () => { modalFasting = r.value; };
     });
 
-    const getSourceList = () => (data.rtnlfu || []);
+    const getSourceList = () => {
+      if (activeSource === 'rtnlfu') return rtnlfuList;
+      if (activeSource === 'rtnl') return rtnlList;
+      return allList;
+    };
+
+    backdrop.querySelectorAll('[data-lrm-src]').forEach(tabBtn => {
+      tabBtn.onclick = () => {
+        activeSource = tabBtn.dataset.lrmSrc || 'all';
+        backdrop.querySelectorAll('[data-lrm-src]').forEach(b => {
+          const isAct = b.dataset.lrmSrc === activeSource;
+          b.classList.toggle('active', isAct);
+          b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+        renderLeftPane(true);
+        elSearch.focus();
+      };
+    });
 
     const initCheckedForRoutine = (routine) => {
       checkedMap = new Map();
