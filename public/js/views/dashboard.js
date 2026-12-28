@@ -10,7 +10,8 @@ export async function renderDashboardView(container, appCtx) {
     date: '',
     cln: '', // initialized to first clinic (or saved clinic from localStorage)
     filterSlotId: null,
-    mode: 'slot_only', // 'slot_only' (slot_id > 0 & fuok=0) | 'all' (slot_id > 0 all)
+    mode: 'followup', // 'followup' (normal + slot, fuok=0) | 'all' (normal + slot, all fuok)
+    apptTypeFilter: 'all', // 'all' (นัดปกติ + นัด Slot) | 'slot_only' (เฉพาะนัด Slot)
     lastData: null,
   };
 
@@ -28,9 +29,9 @@ export async function renderDashboardView(container, appCtx) {
                 <button type="button" id="dash-date-next" class="btn btn-sm dash-date-arrow" title="วันถัดไป (→)" aria-label="วันถัดไป">&rsaquo;</button>
               </div>
               <select id="dash-cln" class="form-select form-select-sm" style="width:210px;"></select>
-              <select id="dash-mode" class="form-select form-select-sm" style="width:225px;">
-                <option value="slot_only">เฉพาะนัด Slot ต่อเนื่อง (ยังไม่มา: fuok=0)</option>
-                <option value="all">แสดงนัด Slot ทั้งหมด (รวมมาตามนัด)</option>
+              <select id="dash-mode" class="form-select form-select-sm" style="width:205px;">
+                <option value="followup">ยังไม่มาตามนัด (fuok=0)</option>
+                <option value="all">แสดงทั้งหมด (รวมมาตามนัด)</option>
               </select>
               <button id="dash-refresh" class="btn btn-primary btn-sm">รีเฟรช</button>
             </div>
@@ -71,9 +72,19 @@ export async function renderDashboardView(container, appCtx) {
         <div class="card dash-pane dash-table-pane">
           <div class="card-header dash-table-header">
             <div class="flex items-center gap-2" style="flex-wrap:wrap;">
-              <h3 class="card-title">รายชื่อผู้ป่วยนัดระบบ Slot (<span id="dash-table-count">0</span> ราย)</h3>
+              <h3 class="card-title">รายชื่อผู้ป่วยนัด (<span id="dash-table-count">0</span> ราย)</h3>
+              <div class="upcoming-time-checks" id="dash-appt-type-group" role="group" aria-label="กรองประเภทนัด">
+                <label class="upcoming-chk-opt active" title="แสดงทั้งนัดปกติและนัด Slot">
+                  <input type="checkbox" name="dash-appt-type" value="all" checked>
+                  <span id="dash-type-lbl-all">ทั้งหมด (0)</span>
+                </label>
+                <label class="upcoming-chk-opt" title="แสดงเฉพาะรายการนัดระบบ Slot">
+                  <input type="checkbox" name="dash-appt-type" value="slot_only">
+                  <span id="dash-type-lbl-slot">นัด Slot (0)</span>
+                </label>
+              </div>
               <div class="cal12-legend" style="margin:0; padding:0; border:0;">
-                <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>มาตามนัด</span>
+                <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fff; border:1px solid #94a3b8;"></i>นัดปกติ / มาตามนัด</span>
                 <span class="cal12-legend-item"><i class="cal12-dot" style="background:#dcfce7; border:1px solid #16a34a;"></i>นัด Slot</span>
                 <span class="cal12-legend-item"><i class="cal12-dot" style="background:#fce7f3; border:1px solid #db2777;"></i>ไม่มาตามนัด</span>
               </div>
@@ -94,12 +105,30 @@ export async function renderDashboardView(container, appCtx) {
   const elMode = container.querySelector('#dash-mode');
   const elSearch = container.querySelector('#dash-search');
 
+  function syncApptTypeCheckboxes() {
+    container.querySelectorAll('#dash-appt-type-group .upcoming-chk-opt').forEach((lbl) => {
+      const inp = lbl.querySelector('input[type="checkbox"]');
+      if (!inp) return;
+      const isAct = inp.value === state.apptTypeFilter;
+      inp.checked = isAct;
+      lbl.classList.toggle('active', isAct);
+    });
+  }
+
   function applyTableFilter() {
     if (!state.lastData) return;
     const allRows = state.lastData.appointments || [];
-    let filtered = allRows;
+    const slotOnlyRows = allRows.filter(a => Number(a.slot_id || 0) > 0);
+
+    const lblAll = container.querySelector('#dash-type-lbl-all');
+    const lblSlot = container.querySelector('#dash-type-lbl-slot');
+    if (lblAll) lblAll.textContent = `ทั้งหมด (${allRows.length.toLocaleString()})`;
+    if (lblSlot) lblSlot.textContent = `นัด Slot (${slotOnlyRows.length.toLocaleString()})`;
+    syncApptTypeCheckboxes();
+
+    let filtered = state.apptTypeFilter === 'slot_only' ? slotOnlyRows : allRows;
     if (state.filterSlotId !== null) {
-      filtered = allRows.filter(a => Number(a.matchedSlotId ?? a.slot_id) === Number(state.filterSlotId));
+      filtered = filtered.filter(a => Number(a.matchedSlotId ?? a.slot_id) === Number(state.filterSlotId));
     }
     container.querySelector('#dash-table-count').textContent = filtered.length.toLocaleString();
     renderTable(filtered);
@@ -538,6 +567,16 @@ export async function renderDashboardView(container, appCtx) {
     loadDashboard();
   };
   elMode.onchange = () => { state.mode = elMode.value; state.filterSlotId = null; loadDashboard(); };
+  container.querySelectorAll('input[name="dash-appt-type"]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) {
+        state.apptTypeFilter = chk.value;
+      } else {
+        state.apptTypeFilter = chk.value === 'slot_only' ? 'all' : 'slot_only';
+      }
+      applyTableFilter();
+    });
+  });
   container.querySelector('#dash-show-all-slots').onclick = () => {
     state.filterSlotId = null;
     container.querySelectorAll('[data-dash-slot]').forEach(el => el.classList.remove('selected'));
