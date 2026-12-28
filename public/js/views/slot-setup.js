@@ -52,6 +52,83 @@ function renderDayTagsHtml(activeDaysStr) {
   return tags.length ? `<div class="tag-list">${tags.join('')}</div>` : '<span class="text-muted">-</span>';
 }
 
+const IMPACT_TYPE_LABELS = {
+  QUOTA_REDUCED: 'ลดโควต้าต่ำกว่าจำนวนนัดเดิม',
+  SLOT_DEACTIVATED: 'ปิดใช้งาน Slot ที่มีนัดอยู่',
+  SLOT_TO_BREAK: 'เปลี่ยน Slot ที่มีนัดเป็นช่วงพัก',
+  ACTIVE_DAYS_REMOVED: 'ยกเลิกวันทำการที่มีนัดอยู่',
+  TIME_CHANGED: 'เปลี่ยนช่วงเวลา Slot ที่มีนัดอยู่',
+  SLOT_DELETED: 'ลบ Slot ที่มีนัดอยู่',
+};
+
+function showSlotImpactModal(data) {
+  const impacts = Array.isArray(data?.impacts) ? data.impacts : [];
+  const headline = data?.error || 'ไม่สามารถบันทึกการเปลี่ยนแปลงได้ เนื่องจากจะส่งผลกระทบต่อนัดหมายที่มีอยู่แล้ว';
+
+  const itemsHtml = impacts.map(imp => {
+    const badge = IMPACT_TYPE_LABELS[imp.type] || 'กระทบกับนัดหมายเดิม';
+    const clinicTxt = imp.clinicName
+      ? `${escapeHtml(imp.cln)} - ${escapeHtml(imp.clinicName)}`
+      : escapeHtml(imp.cln || '');
+    const quotaHint = imp.type === 'QUOTA_REDUCED' && imp.minRequiredQuota > 0
+      ? `<div class="text-sm mt-1" style="color:#991b1b;"><strong>โควต้าที่ขอตั้ง:</strong> ${Number(imp.requestedQuota)} ราย • <strong>โควต้าขั้นต่ำที่ตั้งได้:</strong> ${Number(imp.minRequiredQuota)} ราย</div>`
+      : '';
+    const dates = Array.isArray(imp.sampleDates) ? imp.sampleDates : [];
+    const extraCount = Math.max(0, Number(imp.affectedDatesCount || dates.length) - dates.length);
+    const datesHtml = dates.length
+      ? `
+        <div class="tag-list mt-2" style="gap:0.35rem; flex-wrap:wrap;">
+          ${dates.map(d => `<span class="tag-pill tag-rose font-mono">${escapeHtml(d.dayTh ? `${d.dayTh} ` : '')}${escapeHtml(d.dateTh || d.date)}: ${Number(d.booked)} ราย</span>`).join('')}
+          ${extraCount > 0 ? `<span class="tag-pill tag-slate">+ อีก ${extraCount} วัน</span>` : ''}
+        </div>
+      `
+      : '';
+    return `
+      <div style="padding:0.75rem; border:1px solid #fecaca; background:#fef2f2; border-radius:10px; margin-bottom:0.65rem;">
+        <div class="flex justify-between items-center gap-2" style="flex-wrap:wrap;">
+          <div>
+            <strong>Slot ${escapeHtml(imp.slotLabel || '-')}</strong>
+            ${clinicTxt ? `<span class="text-sm text-muted"> (${clinicTxt})</span>` : ''}
+          </div>
+          <span class="tag-pill tag-rose">${escapeHtml(badge)}</span>
+        </div>
+        <div class="text-sm mt-1" style="color:#7f1d1d;">${escapeHtml(imp.message || '')}</div>
+        ${quotaHint}
+        ${datesHtml}
+      </div>
+    `;
+  }).join('');
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.style.zIndex = '1100';
+  backdrop.innerHTML = `
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-header" style="background:#fef2f2; border-bottom:1px solid #fecaca;">
+        <h3 class="card-title" style="color:#991b1b;">⚠️ แจ้งเตือน: กระทบกับนัดหมายที่มีอยู่แล้ว</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="sim-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning mb-3" style="margin-bottom:0.85rem;">
+          <strong>ระบบป้องกันการแก้ไขนี้ไว้</strong> เพื่อไม่ให้ผู้ป่วยที่มีนัดหมายอยู่ก่อนแล้วได้รับผลกระทบ กรุณาปรับค่าโควต้า/ช่วงเวลาให้รองรับนัดเดิม หรือย้ายนัดผู้ป่วยก่อนดำเนินการ
+        </div>
+        ${impacts.length ? itemsHtml : `<div class="alert alert-danger">${escapeHtml(headline)}</div>`}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="sim-ok">รับทราบ</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+
+  const close = () => backdrop.remove();
+  backdrop.querySelector('#sim-close').onclick = close;
+  backdrop.querySelector('#sim-ok').onclick = close;
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) close();
+  });
+}
+
 export async function renderSlotSetupView(container) {
   let table = null;
   let clinics = [];
@@ -187,7 +264,11 @@ export async function renderSlotSetupView(container) {
       }
       showToast(res.message || 'บันทึกเบอร์ติดต่อคลินิกเรียบร้อยแล้ว', 'success');
     } catch (err) {
-      showToast(err.message, 'error');
+      if (err.code === 'SLOT_IMPACT_EXISTING_APPOINTMENTS') {
+        showSlotImpactModal(err.data);
+      } else {
+        showToast(err.message, 'error');
+      }
     } finally {
       btnSaveTel.disabled = false;
     }
@@ -294,10 +375,18 @@ export async function renderSlotSetupView(container) {
             if (act === 'edit') openSlotModal(d);
             else if (act === 'del') {
               if (!confirm(`ยืนยันลบ Slot "${d.slot_label}" ?`)) return;
-              await api(`/api/slots/setup/${d.id}`, { method: 'DELETE' });
-              notifySlotSetupChanged(currentCln);
-              showToast('ลบ Slot เรียบร้อย', 'success');
-              loadSlots();
+              try {
+                await api(`/api/slots/setup/${d.id}`, { method: 'DELETE' });
+                notifySlotSetupChanged(currentCln);
+                showToast('ลบ Slot เรียบร้อย', 'success');
+                loadSlots();
+              } catch (err) {
+                if (err.code === 'SLOT_IMPACT_EXISTING_APPOINTMENTS') {
+                  showSlotImpactModal(err.data);
+                } else {
+                  showToast(err.message, 'error');
+                }
+              }
             }
           },
         },
@@ -557,7 +646,9 @@ export async function renderSlotSetupView(container) {
     const close = () => backdrop.remove();
     backdrop.querySelector('#sm-close').onclick = close;
     backdrop.querySelector('#sm-cancel').onclick = close;
-    backdrop.querySelector('#sm-save').onclick = async () => {
+    const btnSave = backdrop.querySelector('#sm-save');
+    btnSave.onclick = async () => {
+      if (btnSave.disabled) return;
       syncTimeToLabelAndNote();
       const sTime = normalize24hTime(elStart.value, '09:00');
       const eTime = normalize24hTime(elEnd.value, '10:00');
@@ -578,6 +669,7 @@ export async function renderSlotSetupView(container) {
         is_break: backdrop.querySelector('#sm-break').checked,
         is_active: backdrop.querySelector('#sm-active').checked,
       };
+      btnSave.disabled = true;
       try {
         if (isEdit) {
           await api(`/api/slots/setup/${d.id}`, { method: 'PUT', body });
@@ -589,7 +681,13 @@ export async function renderSlotSetupView(container) {
         close();
         loadSlots();
       } catch (err) {
-        showToast(err.message, 'error');
+        if (err.code === 'SLOT_IMPACT_EXISTING_APPOINTMENTS') {
+          showSlotImpactModal(err.data);
+        } else {
+          showToast(err.message, 'error');
+        }
+      } finally {
+        btnSave.disabled = false;
       }
     };
   }
@@ -628,7 +726,11 @@ export async function renderSlotSetupView(container) {
       showToast(`คำนวณ Slot สำเร็จ ${res.count} ช่วงเวลา (${res.clinicsUpdated} คลินิก)`, 'success');
       await loadSlots();
     } catch (err) {
-      showToast(err.message, 'error');
+      if (err.code === 'SLOT_IMPACT_EXISTING_APPOINTMENTS') {
+        showSlotImpactModal(err.data);
+      } else {
+        showToast(err.message, 'error');
+      }
     } finally {
       btnAuto.disabled = false;
       btnAuto.textContent = origText;

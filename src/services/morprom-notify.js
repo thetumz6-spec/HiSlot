@@ -365,6 +365,7 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
 
   // Preparation & Notes Box
   const prepLines = [];
+  prepLines.push('• นำบัตรประชาชนและใบนัดมาด้วยทุกครั้ง');
   if (isFasting) {
     prepLines.push('• งดอาหาร ดื่มน้ำเปล่าได้ก่อนมารับบริการ');
   } else if (isNonFasting) {
@@ -376,7 +377,7 @@ export function buildAppointmentFlexMessage(payload, cfg = config.morprom) {
   if (payload.printInstruction && !String(payload.dscrptn || '').includes(payload.printInstruction)) {
     prepLines.push(`• ${payload.printInstruction}`);
   }
-  prepLines.push('• นำบัตรประชาชนและใบนัดมาด้วยทุกครั้ง');
+  prepLines.push('• กรุณามาตรงเวลานัดหมาย เพื่อความสะดวกรวดเร็ว');
 
   bodyContents.push({
     type: 'box',

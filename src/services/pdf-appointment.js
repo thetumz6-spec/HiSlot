@@ -705,49 +705,54 @@ export async function generateAppointmentPdfBuffer({
     const innerW = cardW - padX * 2;
     let prepY = cardY + hdrH + 5;
 
-    // 1. Primary Prep Highlight Box
-    const bannerH = 31;
-    if (isFasting) {
-      doc.roundedRect(innerX, prepY, innerW, bannerH, 6).fillAndStroke('#fef2f2', '#fca5a5');
-      drawCheckBadge(doc, innerX + 6, prepY + 9.5, 12);
-      doc.fillColor(CRIMSON);
-      setBold(13.5).text('งดอาหาร ดื่มน้ำเปล่าได้\nก่อนมารับบริการ', innerX + 22, prepY + 0.5, {
-        width: innerW - 55,
-        lineGap: -3.5,
-      });
-      drawNoFoodDrinkIcon(doc, innerX + innerW - 18, prepY + bannerH / 2, 12.5);
-    } else if (isNonFasting) {
-      doc.roundedRect(innerX, prepY, innerW, bannerH, 6).fillAndStroke('#f0fdf4', '#86efac');
-      drawCheckBadge(doc, innerX + 6, prepY + 9.5, 12);
-      doc.fillColor('#14532d');
-      setBold(13.5).text('ไม่ต้องงดอาหาร\nก่อนมารับบริการ', innerX + 22, prepY + 0.5, {
-        width: innerW - 26,
-        lineGap: -3.5,
-      });
-    } else {
-      doc.roundedRect(innerX, prepY, innerW, bannerH, 6).fillAndStroke('#f0f9ff', '#bae6fd');
-      drawCheckBadge(doc, innerX + 6, prepY + 9.5, 12);
-      doc.fillColor(NAVY);
-      setBold(13.5).text('กรุณามาตรงเวลานัดหมาย\nเพื่อความสะดวกรวดเร็ว', innerX + 22, prepY + 0.5, {
-        width: innerW - 26,
-        lineGap: -3.5,
-      });
-    }
-    prepY += bannerH + 4;
-
-    // Bottom ID Card Box
+    // 1. Top Box (อันดับแรก): ID Card & Appointment Slip
     const idBoxH = 28;
-    const idBoxY = cardY + cardH - idBoxH - 4;
-    doc.roundedRect(innerX, idBoxY, innerW, idBoxH, 6).fillAndStroke('#f8fafc', '#cbd5e1');
-    drawCheckBadge(doc, innerX + 6, idBoxY + 8, 12);
+    doc.roundedRect(innerX, prepY, innerW, idBoxH, 6).fillAndStroke('#f8fafc', '#cbd5e1');
+    drawCheckBadge(doc, innerX + 6, prepY + 8, 12);
     doc.fillColor(INK);
-    setBold(12.5).text('นำบัตรประชาชนและ\nใบนัดมาด้วยทุกครั้ง', innerX + 22, idBoxY + 0.5, {
+    setBold(12.5).text('นำบัตรประชาชนและ\nใบนัดมาด้วยทุกครั้ง', innerX + 22, prepY + 0.5, {
       width: innerW - 54,
       lineGap: -3.5,
     });
-    drawIdCardIcon(doc, innerX + innerW - 32, idBoxY + 5, 26, 17);
+    drawIdCardIcon(doc, innerX + innerW - 32, prepY + 5, 26, 17);
+    prepY += idBoxH + 4;
 
-    // 2. Middle Checklist Items: LAB/X-RAY times + FULL print_instruction (คำแนะนำเพิ่มเติมสำหรับใบนัด A5) + visitadvice
+    // 2. Fasting / Non-fasting Highlight Box (if applicable)
+    if (isFasting) {
+      const bannerH = 28;
+      doc.roundedRect(innerX, prepY, innerW, bannerH, 6).fillAndStroke('#fef2f2', '#fca5a5');
+      drawCheckBadge(doc, innerX + 6, prepY + 8, 12);
+      doc.fillColor(CRIMSON);
+      setBold(13).text('งดอาหาร ดื่มน้ำเปล่าได้\nก่อนมารับบริการ', innerX + 22, prepY + 0.5, {
+        width: innerW - 55,
+        lineGap: -3.5,
+      });
+      drawNoFoodDrinkIcon(doc, innerX + innerW - 18, prepY + bannerH / 2, 12);
+      prepY += bannerH + 3;
+    } else if (isNonFasting) {
+      const bannerH = 28;
+      doc.roundedRect(innerX, prepY, innerW, bannerH, 6).fillAndStroke('#f0fdf4', '#86efac');
+      drawCheckBadge(doc, innerX + 6, prepY + 8, 12);
+      doc.fillColor('#14532d');
+      setBold(13).text('ไม่ต้องงดอาหาร\nก่อนมารับบริการ', innerX + 22, prepY + 0.5, {
+        width: innerW - 26,
+        lineGap: -3.5,
+      });
+      prepY += bannerH + 3;
+    }
+
+    // 4. Bottom Box (ล่างสุด): Arrive On Time Notice
+    const onTimeBoxH = 29;
+    const onTimeBoxY = cardY + cardH - onTimeBoxH - 4;
+    doc.roundedRect(innerX, onTimeBoxY, innerW, onTimeBoxH, 6).fillAndStroke('#f0f9ff', '#bae6fd');
+    drawCheckBadge(doc, innerX + 6, onTimeBoxY + 8.5, 12);
+    doc.fillColor(NAVY);
+    setBold(13).text('กรุณามาตรงเวลานัดหมาย\nเพื่อความสะดวกรวดเร็ว', innerX + 22, onTimeBoxY + 0.5, {
+      width: innerW - 26,
+      lineGap: -3.5,
+    });
+
+    // 3. Middle Checklist Items: LAB/X-RAY times + FULL print_instruction (คำแนะนำเพิ่มเติมสำหรับใบนัด A5) + visitadvice
     const midItems = [];
     const timeParts = [];
     if (page.labs && page.labs.length > 0 && page.labs[0].time) {
@@ -774,17 +779,17 @@ export async function generateAppointmentPdfBuffer({
       midItems.push({ bold: false, size: 12.5, text: 'ยื่นใบนัดที่จุดลงทะเบียนก่อนเวลาตรวจ' });
     }
 
-    const midMaxY = idBoxY - 2;
+    const midMaxY = onTimeBoxY - 2;
     const midTextW = innerW - 18;
     const midLineGap = -2.5;
     let midY = prepY;
 
     // Auto-scale font size until EVERY line of print_instruction + advice fits completely with zero clipping
     let fontDelta = 0;
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 8; attempt++) {
       let totalH = 0;
       for (const mi of midItems) {
-        const sz = Math.max(9.5, mi.size - fontDelta);
+        const sz = Math.max(8.5, mi.size - fontDelta);
         (mi.bold ? setBold : setReg)(sz);
         totalH += doc.heightOfString(mi.text, { width: midTextW, lineGap: midLineGap }) + 2;
       }
@@ -793,7 +798,8 @@ export async function generateAppointmentPdfBuffer({
     }
 
     for (const mi of midItems) {
-      const sz = Math.max(9.5, mi.size - fontDelta);
+      if (midY + 8 > midMaxY) break;
+      const sz = Math.max(8.5, mi.size - fontDelta);
       drawCheckBadge(doc, innerX + 3, midY + 2, 10.5);
       doc.fillColor(mi.bold ? INK : MUTED);
       (mi.bold ? setBold : setReg)(sz);

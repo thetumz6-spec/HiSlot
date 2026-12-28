@@ -10,7 +10,18 @@ import {
   sanitizeTis620Text,
   toYmd,
   getTodayYmd,
+  formatThaiDateBe,
 } from '../utils/hi-rules.js';
+
+const ISO_DAY_LABELS_TH = {
+  1: 'จ.',
+  2: 'อ.',
+  3: 'พ.',
+  4: 'พฤ.',
+  5: 'ศ.',
+  6: 'ส.',
+  7: 'อา.',
+};
 
 function minutesToHhmm(totalMins) {
   const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
@@ -18,10 +29,199 @@ function minutesToHhmm(totalMins) {
   return `${hh}:${mm}`;
 }
 
+function parseHhmmToMinutes(hhmm) {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!m) return -1;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return -1;
+  }
+  return hh * 60 + mm;
+}
+
 function hhmmToMinutes(hhmm) {
-  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
-  if (!m) return 0;
-  return Number(m[1]) * 60 + Number(m[2]);
+  const mins = parseHhmmToMinutes(hhmm);
+  return mins >= 0 ? mins : 0;
+}
+
+async function getFutureSlotBookings(cln, slotIds) {
+  const cleanIds = [...new Set((slotIds || []).map(Number).filter(n => n > 0))];
+  if (!cleanIds.length) return [];
+  const matchCodes = getOappMatchCodesForClinic(cln);
+  if (!matchCodes.length) return [];
+  const clnPh = matchCodes.map(() => '?').join(',');
+  const slotPh = cleanIds.map(() => '?').join(',');
+  const rows = await query(
+    `SELECT slot_id,
+            DATE_FORMAT(fudate, '%Y-%m-%d') AS fudate,
+            (WEEKDAY(fudate) + 1) AS iso_dow,
+            COUNT(DISTINCT IF(vn > 0, vn, id)) AS booked_cnt
+     FROM oapp
+     WHERE fudate >= CURDATE()
+       AND BINARY cln IN (${clnPh})
+       AND slot_id IN (${slotPh})
+     GROUP BY slot_id, fudate
+     HAVING booked_cnt > 0
+     ORDER BY fudate ASC`,
+    [...matchCodes, ...cleanIds]
+  );
+  return rows.map(r => ({
+    slot_id: Number(r.slot_id),
+    fudate: String(r.fudate),
+    iso_dow: Number(r.iso_dow),
+    booked_cnt: Number(r.booked_cnt || 0),
+  }));
+}
+
+function buildImpactEntry({
+  type,
+  cln,
+  clinicName = '',
+  slotId,
+  slotLabel,
+  currentQuota = 0,
+  requestedQuota = 0,
+  minRequiredQuota = 0,
+  affectedBookings = [],
+  message = '',
+}) {
+  const affectedBookingsTotal = affectedBookings.reduce((sum, bk) => sum + bk.booked_cnt, 0);
+  const maxBooked = affectedBookings.reduce((mx, bk) => Math.max(mx, bk.booked_cnt), 0);
+  return {
+    type,
+    cln,
+    clinicName,
+    slotId: Number(slotId || 0),
+    slotLabel: String(slotLabel || ''),
+    currentQuota: Number(currentQuota || 0),
+    requestedQuota: Number(requestedQuota || 0),
+    minRequiredQuota: Number(minRequiredQuota || maxBooked || 0),
+    maxBooked,
+    affectedDatesCount: affectedBookings.length,
+    affectedBookingsTotal,
+    sampleDates: affectedBookings.slice(0, 10).map(bk => ({
+      date: bk.fudate,
+      dateTh: formatThaiDateBe(bk.fudate),
+      dayTh: ISO_DAY_LABELS_TH[bk.iso_dow] || '',
+      booked: bk.booked_cnt,
+    })),
+    message,
+  };
+}
+
+function evaluateSlotChangeImpacts({
+  cln,
+  clinicName = '',
+  curSlot,
+  bookings,
+  newStartShort,
+  newEndShort,
+  newMaxQuota,
+  newIsBreak,
+  newIsActive,
+  newActiveDaysStr,
+}) {
+  if (!bookings || bookings.length === 0) return [];
+  const impacts = [];
+  const label = curSlot.slot_label || `${String(curSlot.start_time || '').slice(0, 5)} - ${String(curSlot.end_time || '').slice(0, 5)}`;
+  const totalBookings = bookings.reduce((s, bk) => s + bk.booked_cnt, 0);
+  const maxBookedAll = bookings.reduce((mx, bk) => Math.max(mx, bk.booked_cnt), 0);
+  const clinicPrefix = clinicName ? `คลินิก ${clinicName} ` : '';
+
+  if (!newIsActive) {
+    impacts.push(buildImpactEntry({
+      type: 'SLOT_DEACTIVATED',
+      cln,
+      clinicName,
+      slotId: curSlot.id,
+      slotLabel: label,
+      currentQuota: curSlot.max_quota,
+      requestedQuota: newMaxQuota,
+      minRequiredQuota: maxBookedAll,
+      affectedBookings: bookings,
+      message: `ไม่สามารถปิดใช้งาน Slot "${label}" (${clinicPrefix}รหัส ${cln}) ได้ เนื่องจากมีนัดหมายที่มีอยู่แล้ว ${totalBookings} ราย (${bookings.length} วัน)`,
+    }));
+    return impacts;
+  }
+
+  if (newIsBreak) {
+    impacts.push(buildImpactEntry({
+      type: 'SLOT_TO_BREAK',
+      cln,
+      clinicName,
+      slotId: curSlot.id,
+      slotLabel: label,
+      currentQuota: curSlot.max_quota,
+      requestedQuota: 0,
+      minRequiredQuota: maxBookedAll,
+      affectedBookings: bookings,
+      message: `ไม่สามารถเปลี่ยน Slot "${label}" (${clinicPrefix}รหัส ${cln}) เป็นช่วงพักเที่ยงได้ เนื่องจากมีนัดหมายที่มีอยู่แล้ว ${totalBookings} ราย (${bookings.length} วัน)`,
+    }));
+    return impacts;
+  }
+
+  if (newMaxQuota > 0) {
+    const overDates = bookings.filter(bk => bk.booked_cnt > newMaxQuota);
+    if (overDates.length > 0) {
+      const maxBooked = overDates.reduce((mx, bk) => Math.max(mx, bk.booked_cnt), 0);
+      impacts.push(buildImpactEntry({
+        type: 'QUOTA_REDUCED',
+        cln,
+        clinicName,
+        slotId: curSlot.id,
+        slotLabel: label,
+        currentQuota: curSlot.max_quota,
+        requestedQuota: newMaxQuota,
+        minRequiredQuota: maxBooked,
+        affectedBookings: overDates,
+        message: `ไม่สามารถลดโควต้า Slot "${label}" เป็น ${newMaxQuota} รายได้ เนื่องจากมีนัดหมายที่มีอยู่แล้วเกิน ${newMaxQuota} ราย จำนวน ${overDates.length} วัน (สูงสุด ${maxBooked} ราย — ต้องตั้งโควต้าอย่างน้อย ${maxBooked} ราย)`,
+      }));
+    }
+  }
+
+  const newDaysSet = new Set(
+    String(newActiveDaysStr || '1,2,3,4,5')
+      .split(',')
+      .map(s => Number(s.trim()))
+      .filter(Boolean)
+  );
+  const removedDayBookings = bookings.filter(bk => !newDaysSet.has(bk.iso_dow));
+  if (removedDayBookings.length > 0) {
+    const removedDaysText = [...new Set(removedDayBookings.map(bk => ISO_DAY_LABELS_TH[bk.iso_dow] || String(bk.iso_dow)))].join(', ');
+    const removedTotal = removedDayBookings.reduce((s, bk) => s + bk.booked_cnt, 0);
+    impacts.push(buildImpactEntry({
+      type: 'ACTIVE_DAYS_REMOVED',
+      cln,
+      clinicName,
+      slotId: curSlot.id,
+      slotLabel: label,
+      currentQuota: curSlot.max_quota,
+      requestedQuota: newMaxQuota,
+      minRequiredQuota: maxBookedAll,
+      affectedBookings: removedDayBookings,
+      message: `ไม่สามารถยกเลิกวันทำการ (${removedDaysText}) ของ Slot "${label}" ได้ เนื่องจากมีนัดหมายที่มีอยู่แล้ว ${removedTotal} ราย (${removedDayBookings.length} วัน)`,
+    }));
+  }
+
+  const curStartShort = String(curSlot.start_time || '').slice(0, 5);
+  const curEndShort = String(curSlot.end_time || '').slice(0, 5);
+  if ((newStartShort && newStartShort !== curStartShort) || (newEndShort && newEndShort !== curEndShort)) {
+    impacts.push(buildImpactEntry({
+      type: 'TIME_CHANGED',
+      cln,
+      clinicName,
+      slotId: curSlot.id,
+      slotLabel: label,
+      currentQuota: curSlot.max_quota,
+      requestedQuota: newMaxQuota,
+      minRequiredQuota: maxBookedAll,
+      affectedBookings: bookings,
+      message: `ไม่สามารถเปลี่ยนช่วงเวลา Slot "${label}" (${curStartShort}-${curEndShort} → ${newStartShort}-${newEndShort}) ได้ เนื่องจากมีนัดหมายที่มีอยู่แล้ว ${totalBookings} ราย (${bookings.length} วัน)`,
+    }));
+  }
+
+  return impacts;
 }
 
 function buildGeneratedSlots({
@@ -197,6 +397,12 @@ export default async function slotsRoutes(fastify) {
       return reply.code(400).send({ error: 'กรุณาระบุคลินิก' });
     }
 
+    const startMin = parseHhmmToMinutes(startTime);
+    const endMin = parseHhmmToMinutes(endTime);
+    if (startMin < 0 || endMin < 0 || startMin >= endMin) {
+      return reply.code(400).send({ error: `เวลาเริ่ม (${startTime}) ต้องน้อยกว่าเวลาสิ้นสุด (${endTime})` });
+    }
+
     const generated = buildGeneratedSlots({
       startTime,
       endTime,
@@ -214,6 +420,92 @@ export default async function slotsRoutes(fastify) {
     const targetClinics = applyToAllClinics
       ? (await query('SELECT cln FROM slot_clinic WHERE is_active = 1')).map(r => r.cln)
       : [String(cln).trim()];
+
+    // Pre-check: prevent overwriting/reducing/deleting slots that have existing upcoming appointments
+    const clinicNameRows = targetClinics.length
+      ? await query(
+          `SELECT cln, clinic_name FROM slot_clinic WHERE BINARY cln IN (${targetClinics.map(() => '?').join(',')})`,
+          targetClinics
+        )
+      : [];
+    const clinicNameMap = new Map(clinicNameRows.map(r => [String(r.cln), String(r.clinic_name || '')]));
+
+    const autoImpacts = [];
+    for (const targetCln of targetClinics) {
+      const oldSlots = await query(
+        'SELECT id, slot_label, start_time, end_time, futime_int, max_quota, is_break, active_days FROM slot_setup WHERE BINARY cln = ? ORDER BY id ASC',
+        [targetCln]
+      );
+      if (!oldSlots.length) continue;
+
+      const allBookings = await getFutureSlotBookings(targetCln, oldSlots.map(o => o.id));
+      if (!allBookings.length) continue;
+
+      const bookingsBySlotId = new Map();
+      for (const bk of allBookings) {
+        if (!bookingsBySlotId.has(bk.slot_id)) bookingsBySlotId.set(bk.slot_id, []);
+        bookingsBySlotId.get(bk.slot_id).push(bk);
+      }
+
+      const clinicName = clinicNameMap.get(targetCln) || '';
+      const remainingOld = [...oldSlots];
+
+      for (const s of generated) {
+        const matchIdx = remainingOld.findIndex(
+          o => Number(o.futime_int || 0) === Number(s.futime_int) && Boolean(o.is_break) === Boolean(s.is_break)
+        );
+        if (matchIdx >= 0) {
+          const reused = remainingOld.splice(matchIdx, 1)[0];
+          const slotBookings = bookingsBySlotId.get(Number(reused.id)) || [];
+          if (slotBookings.length > 0) {
+            const slotImpacts = evaluateSlotChangeImpacts({
+              cln: targetCln,
+              clinicName,
+              curSlot: reused,
+              bookings: slotBookings,
+              newStartShort: String(s.start_time || '').slice(0, 5),
+              newEndShort: String(s.end_time || '').slice(0, 5),
+              newMaxQuota: s.is_break ? 0 : Number(s.max_quota || 0),
+              newIsBreak: Boolean(s.is_break),
+              newIsActive: true,
+              newActiveDaysStr: s.active_days,
+            });
+            autoImpacts.push(...slotImpacts);
+          }
+        }
+      }
+
+      for (const obsolete of remainingOld) {
+        const slotBookings = bookingsBySlotId.get(Number(obsolete.id)) || [];
+        if (slotBookings.length > 0) {
+          const totalBk = slotBookings.reduce((sum, bk) => sum + bk.booked_cnt, 0);
+          const maxBk = slotBookings.reduce((mx, bk) => Math.max(mx, bk.booked_cnt), 0);
+          const label = obsolete.slot_label || `${String(obsolete.start_time || '').slice(0, 5)} - ${String(obsolete.end_time || '').slice(0, 5)}`;
+          autoImpacts.push(buildImpactEntry({
+            type: 'SLOT_DELETED',
+            cln: targetCln,
+            clinicName,
+            slotId: obsolete.id,
+            slotLabel: label,
+            currentQuota: obsolete.max_quota,
+            requestedQuota: 0,
+            minRequiredQuota: maxBk,
+            affectedBookings: slotBookings,
+            message: `ไม่สามารถคำนวณตารางใหม่ได้ เนื่องจาก Slot "${label}" (${clinicName ? `คลินิก ${clinicName}` : targetCln}) จะถูกลบออก แต่มีนัดหมายที่มีอยู่แล้ว ${totalBk} ราย (${slotBookings.length} วัน)`,
+          }));
+        }
+      }
+    }
+
+    if (autoImpacts.length > 0) {
+      return reply.code(409).send({
+        error: autoImpacts.length === 1
+          ? autoImpacts[0].message
+          : `ไม่สามารถคำนวณตาราง Slot ใหม่ได้ เนื่องจากจะส่งผลกระทบต่อนัดหมายที่มีอยู่แล้ว (${autoImpacts.length} รายการ)`,
+        code: 'SLOT_IMPACT_EXISTING_APPOINTMENTS',
+        impacts: autoImpacts,
+      });
+    }
 
     const pool = getPool();
     const conn = await pool.getConnection();
@@ -491,6 +783,34 @@ export default async function slotsRoutes(fastify) {
       }
     }
 
+    const newMaxQuota = isBreak ? 0 : Math.max(0, Number(b.max_quota ?? cur.max_quota));
+
+    // Prevent changes that negatively impact existing upcoming/today appointments in this slot
+    const futureBookings = await getFutureSlotBookings(cur.cln, [id]);
+    if (futureBookings.length > 0) {
+      const clinicRows = await query('SELECT clinic_name FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cur.cln]);
+      const clinicName = String(clinicRows[0]?.clinic_name || '');
+      const impacts = evaluateSlotChangeImpacts({
+        cln: cur.cln,
+        clinicName,
+        curSlot: cur,
+        bookings: futureBookings,
+        newStartShort: sShort,
+        newEndShort: eShort,
+        newMaxQuota,
+        newIsBreak: Boolean(isBreak),
+        newIsActive: Boolean(isActiveFlag),
+        newActiveDaysStr: activeDaysStr,
+      });
+      if (impacts.length > 0) {
+        return reply.code(409).send({
+          error: impacts[0].message,
+          code: 'SLOT_IMPACT_EXISTING_APPOINTMENTS',
+          impacts,
+        });
+      }
+    }
+
     const futimeInt = b.start_time ? timeStrToInt(startTime.slice(0, 5)) : Number(b.futime_int ?? cur.futime_int);
 
     await query(
@@ -506,7 +826,7 @@ export default async function slotsRoutes(fastify) {
         startTime,
         endTime,
         futimeInt,
-        isBreak ? 0 : Math.max(0, Number(b.max_quota ?? cur.max_quota)),
+        newMaxQuota,
         isBreak,
         b.allow_lab !== undefined ? (b.allow_lab ? 1 : 0) : cur.allow_lab,
         String(b.lab_times !== undefined ? b.lab_times : cur.lab_times).trim(),
@@ -526,8 +846,38 @@ export default async function slotsRoutes(fastify) {
   });
 
   // Delete manual slot
-  fastify.delete('/api/slots/setup/:id', { preHandler: [requireAuth] }, async (request) => {
+  fastify.delete('/api/slots/setup/:id', { preHandler: [requireAuth] }, async (request, reply) => {
     const id = Number(request.params.id);
+    const existing = await query('SELECT * FROM slot_setup WHERE id = ?', [id]);
+    if (!existing.length) return reply.code(404).send({ error: 'ไม่พบรายการ Slot' });
+
+    const cur = existing[0];
+    const futureBookings = await getFutureSlotBookings(cur.cln, [id]);
+    if (futureBookings.length > 0) {
+      const clinicRows = await query('SELECT clinic_name FROM slot_clinic WHERE BINARY cln = ? LIMIT 1', [cur.cln]);
+      const clinicName = String(clinicRows[0]?.clinic_name || '');
+      const totalBookings = futureBookings.reduce((s, bk) => s + bk.booked_cnt, 0);
+      const maxBooked = futureBookings.reduce((mx, bk) => Math.max(mx, bk.booked_cnt), 0);
+      const label = cur.slot_label || `${String(cur.start_time || '').slice(0, 5)} - ${String(cur.end_time || '').slice(0, 5)}`;
+      const impact = buildImpactEntry({
+        type: 'SLOT_DELETED',
+        cln: cur.cln,
+        clinicName,
+        slotId: id,
+        slotLabel: label,
+        currentQuota: cur.max_quota,
+        requestedQuota: 0,
+        minRequiredQuota: maxBooked,
+        affectedBookings: futureBookings,
+        message: `ไม่สามารถลบ Slot "${label}" ได้ เนื่องจากมีนัดหมายที่มีอยู่แล้ว ${totalBookings} ราย (${futureBookings.length} วัน)`,
+      });
+      return reply.code(409).send({
+        error: impact.message,
+        code: 'SLOT_IMPACT_EXISTING_APPOINTMENTS',
+        impacts: [impact],
+      });
+    }
+
     await query('DELETE FROM slot_setup WHERE id = ?', [id]);
     return { ok: true };
   });
