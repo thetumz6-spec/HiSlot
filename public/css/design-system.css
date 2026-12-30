@@ -5854,6 +5854,184 @@ html[data-font-scale="150"] .cockpit-order-footer {
   }
 }
 
+/* ==================== OPDCARD TABULATOR LABGROUP TREE STYLES ==================== */
+.lhm-tabulator-wrap {
+  flex: 1;
+  min-height: 0;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f1f5f9;
+}
+.lhm-tabulator {
+  flex: 1;
+  min-height: 0;
+  font-size: 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  overflow: hidden;
+}
+.lhm-tabulator .tabulator-header {
+  background: #1f4e79 !important;
+  color: #ffffff !important;
+  border-bottom: 2px solid #163a5c !important;
+  font-weight: 700;
+}
+.lhm-tabulator .tabulator-header .tabulator-col {
+  background: #1f4e79 !important;
+  color: #ffffff !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+.lhm-tabulator .tabulator-header .tabulator-col-title {
+  font-size: 0.76rem;
+  letter-spacing: 0.03em;
+}
+.lhm-tabulator .tabulator-row {
+  border-bottom: 1px solid #e2e8f0;
+  min-height: 30px;
+}
+.lhm-tabulator .tabulator-cell {
+  padding: 5px 8px !important;
+  vertical-align: middle;
+}
+.lhm-tabulator .tabulator-row.lab-group-l1 {
+  background: #dbe5f1 !important;
+  color: #1f4e79 !important;
+  font-weight: 800;
+  border-top: 1px solid #b8cce4;
+  border-bottom: 1px solid #b8cce4;
+}
+.lhm-tabulator .tabulator-row.lab-group-l2 {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  font-weight: 700;
+}
+.lhm-tabulator .tabulator-row.lhm-tree-pending {
+  color: #94a3b8;
+  font-style: italic;
+}
+.lhm-l1-title {
+  font-weight: 800;
+  color: #1f4e79;
+}
+.lhm-l1-cnt {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #475569;
+}
+.lhm-l2-title {
+  font-weight: 700;
+  color: #0f172a;
+}
+.lhm-l2-meta {
+  font-size: 0.73rem;
+  color: #64748b;
+}
+.lhm-tab-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: #0f172a;
+}
+.lhm-tab-val.flg-CH,
+.lhm-tab-val.flg-C {
+  color: #991b1b;
+  font-weight: 800;
+}
+.lhm-tab-val.flg-CL {
+  color: #9a3412;
+  font-weight: 800;
+}
+.lhm-tab-val.flg-H,
+.lhm-tab-val.flg-POS {
+  color: #dc2626;
+  font-weight: 800;
+}
+.lhm-tab-val.flg-L {
+  color: #d97706;
+  font-weight: 800;
+}
+.lhm-tab-val.flg-NEG {
+  color: #0284c7;
+  font-weight: 800;
+}
+.lhm-tab-val.flg-ABN,
+.lhm-tab-val.flg-A {
+  color: #9333ea;
+  font-weight: 800;
+}
+
+/* opdcard flag badges & row highlights */
+.lgpt-flag-badge {
+  display: inline-block;
+  min-width: 28px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+.lgpt-flag-badge.flg-CH,
+.lgpt-flag-badge.flg-C {
+  background: #b91c1c;
+  color: #ffffff;
+  border: 1px solid #7f1d1d;
+}
+.lgpt-flag-badge.flg-CL {
+  background: #c2410c;
+  color: #ffffff;
+  border: 1px solid #7c2d12;
+}
+.lgpt-flag-badge.flg-H,
+.lgpt-flag-badge.flg-POS {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+.lgpt-flag-badge.flg-L {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+.lgpt-flag-badge.flg-NEG {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+.lgpt-flag-badge.flg-ABN,
+.lgpt-flag-badge.flg-A {
+  background: #f3e8ff;
+  color: #7e22ce;
+  border: 1px solid #d8b4fe;
+}
+.lhm-tabulator .tabulator-row.lgpt-row-CH,
+.lhm-tabulator .tabulator-row.lgpt-row-C {
+  background: #fecaca !important;
+}
+.lhm-tabulator .tabulator-row.lgpt-row-CL {
+  background: #fed7aa !important;
+}
+.lhm-tabulator .tabulator-row.lgpt-row-H,
+.lhm-tabulator .tabulator-row.lgpt-row-POS {
+  background: #fdecec !important;
+}
+.lhm-tabulator .tabulator-row.lgpt-row-L {
+  background: #fff6e0 !important;
+}
+.lhm-tabulator .tabulator-row.lgpt-row-NEG {
+  background: #eff6ff !important;
+}
+.lhm-tabulator .tabulator-row.lgpt-row-ABN,
+.lhm-tabulator .tabulator-row.lgpt-row-A {
+  background: #faf5ff !important;
+}
+.lhm-cmp-val.is-flag-POS {
+  background: #fdecec !important;
+  color: #b91c1c;
+}
+
 
 
 

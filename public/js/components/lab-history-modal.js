@@ -1,7 +1,7 @@
 import { api, escapeHtml, showToast } from '../api.js';
 
 /**
- * Open Historical LAB Results Modal (F1)
+ * Open Historical LAB Results Modal (F1) — opdcard Tabulator LabGroup Tree Style
  * @param {object} opts
  * @param {object} opts.patient - { hn, fullName, ageText, ... }
  * @param {(labItem: { code: string, oappCln: string, name: string, price: number }) => boolean} [opts.onOrderLab]
@@ -36,6 +36,16 @@ export async function openLabHistoryModal({
   let loadError = '';
   let payload = { hn, months: activeMonths, totalOrders: 0, totalVisits: 0, visits: [] };
   const cacheByMonths = new Map();
+  let labTable = null;
+
+  const destroyLabTable = () => {
+    if (labTable) {
+      try {
+        labTable.destroy();
+      } catch { /* ignore */ }
+      labTable = null;
+    }
+  };
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop lab-history-modal';
@@ -51,7 +61,7 @@ export async function openLabHistoryModal({
             </svg>
           </div>
           <div style="min-width:0;">
-            <h3 class="card-title" id="lhm-title" style="margin:0;">ประวัติผล LAB ย้อนหลัง</h3>
+            <h3 class="card-title" id="lhm-title" style="margin:0;">ประวัติผล LAB ย้อนหลัง (Lab Group)</h3>
             <div class="lhm-subtitle">
               <strong>HN ${escapeHtml(String(hn))}</strong>
               ${patient.fullName ? ` • ${escapeHtml(patient.fullName)}` : ''}
@@ -62,7 +72,7 @@ export async function openLabHistoryModal({
         <div class="lhm-header-right">
           <div class="lrm-source-tabs" role="tablist" aria-label="รูปแบบการแสดงผลประวัติแลป">
             <button type="button" class="lrm-tab active" data-lhm-view="visits" role="tab" aria-selected="true">
-              แยกตามวันตรวจ
+              ผลตรวจ Lab Group
             </button>
             <button type="button" class="lrm-tab" data-lhm-view="compare" role="tab" aria-selected="false">
               ตารางเปรียบเทียบ
@@ -78,7 +88,7 @@ export async function openLabHistoryModal({
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <input id="lhm-search" type="text" class="form-control lrm-search-input" placeholder="ค้นหาชื่อ LAB, รหัส, รายการย่อย หรือผลตรวจ (เช่น HbA1c, Cr, CBC)..." autocomplete="off">
+          <input id="lhm-search" type="text" class="form-control lrm-search-input" placeholder="ค้นหาชื่อกลุ่ม, ชื่อ LAB, รหัส, รายการย่อย หรือผลตรวจ (เช่น HbA1c, Cr, CBC)..." autocomplete="off">
           <button type="button" id="lhm-search-clear" class="lrm-search-clear hidden" title="ล้างคำค้นหา" aria-label="ล้างคำค้นหา">&times;</button>
         </div>
         <div class="lhm-range-bar">
@@ -103,7 +113,7 @@ export async function openLabHistoryModal({
       </div>
 
       <div class="lhm-body" id="lhm-body">
-        <!-- Split view: visits -->
+        <!-- Split view: Visit list + opdcard Tabulator LabGroup Tree -->
         <div class="lhm-split" id="lhm-visits-view">
           <div class="lhm-pane lhm-pane-left">
             <div class="lrm-pane-head">
@@ -117,10 +127,13 @@ export async function openLabHistoryModal({
           <div class="lhm-pane lhm-pane-right">
             <div class="lrm-pane-head" id="lhm-right-head">
               <span id="lhm-active-visit-title">รายละเอียดผลตรวจ LAB</span>
-              <span class="lrm-pane-badge lrm-pane-badge-green" id="lhm-panel-count">0 รายการ</span>
+              <div class="flex items-center gap-2">
+                <button type="button" class="btn btn-xs btn-outline" id="lhm-btn-toggle-tree" title="ย่อ/ขยายกลุ่ม LAB ทั้งหมด">ย่อ/ขยายกลุ่ม</button>
+                <span class="lrm-pane-badge lrm-pane-badge-green" id="lhm-panel-count">0 รายการ</span>
+              </div>
             </div>
-            <div class="lrm-scroll lhm-right-scroll" id="lhm-right-scroll">
-              <div id="lhm-panel-list"></div>
+            <div class="lhm-tabulator-wrap" id="lhm-tabulator-wrap">
+              <div id="lhm-tabulator-el" class="lhm-tabulator"></div>
             </div>
           </div>
         </div>
@@ -136,10 +149,10 @@ export async function openLabHistoryModal({
           <span><kbd>↑</kbd><kbd>↓</kbd> เลื่อนดูวันตรวจ</span>
           <span><kbd>F1</kbd> / <kbd>Esc</kbd> ปิดหน้าต่าง</span>
           <span class="lhm-legend">
-            <span class="lhm-flag-badge flag-C">! วิกฤต</span>
-            <span class="lhm-flag-badge flag-H">▲ สูง</span>
-            <span class="lhm-flag-badge flag-L">▼ ต่ำ</span>
-            <span class="lhm-flag-badge flag-A">● ผิดปกติ</span>
+            <span class="lgpt-flag-badge flg-CH">CH/CL/C วิกฤต</span>
+            <span class="lgpt-flag-badge flg-H">H สูง</span>
+            <span class="lgpt-flag-badge flg-L">L ต่ำ</span>
+            <span class="lgpt-flag-badge flg-POS">POS ผิดปกติ</span>
           </span>
         </div>
         <div class="lrm-footer-actions">
@@ -160,18 +173,23 @@ export async function openLabHistoryModal({
   const elVisitCount = backdrop.querySelector('#lhm-visit-count');
   const elActiveVisitTitle = backdrop.querySelector('#lhm-active-visit-title');
   const elPanelCount = backdrop.querySelector('#lhm-panel-count');
-  const elPanelList = backdrop.querySelector('#lhm-panel-list');
+  const elTabulatorEl = backdrop.querySelector('#lhm-tabulator-el');
+  const elBtnToggleTree = backdrop.querySelector('#lhm-btn-toggle-tree');
   const elCompareContent = backdrop.querySelector('#lhm-compare-content');
   const elSummaryText = backdrop.querySelector('#lhm-summary-text');
 
-  const flagBadgeHtml = (flag) => {
-    if (flag === 'CH') return '<span class="lhm-flag-badge flag-C">▲ วิกฤตสูง</span>';
-    if (flag === 'CL') return '<span class="lhm-flag-badge flag-C">▼ วิกฤตต่ำ</span>';
-    if (flag === 'C') return '<span class="lhm-flag-badge flag-C">! วิกฤต</span>';
-    if (flag === 'H') return '<span class="lhm-flag-badge flag-H">▲ สูง</span>';
-    if (flag === 'L') return '<span class="lhm-flag-badge flag-L">▼ ต่ำ</span>';
-    if (flag === 'A') return '<span class="lhm-flag-badge flag-A">● ผิดปกติ</span>';
-    return '';
+  let treeExpanded = true;
+
+  const FLAG_TITLES = {
+    CH: 'ค่าวิกฤติสูง (lablabel.crimax)',
+    CL: 'ค่าวิกฤติต่ำ (lablabel.crimin)',
+    C: 'ค่าวิกฤติ (lablabel.critext)',
+    H: 'สูงกว่าค่าอ้างอิง',
+    L: 'ต่ำกว่าค่าอ้างอิง',
+    POS: 'ผลบวก / พบความผิดปกติ',
+    NEG: 'ผลลบ (ไม่ตรงค่าอ้างอิง)',
+    ABN: 'ผิดปกติ / ไม่ตรงค่าอ้างอิง',
+    A: 'ผิดปกติ / ไม่ตรงค่าอ้างอิง',
   };
 
   const getFilteredVisits = () => {
@@ -190,6 +208,7 @@ export async function openLabHistoryModal({
 
         if (q) {
           const panelMatch =
+            (p.groupName || '').toLowerCase().includes(q) ||
             p.labname.toLowerCase().includes(q) ||
             p.labcode.toLowerCase().includes(q) ||
             p.oappCln.toLowerCase().includes(q) ||
@@ -221,12 +240,88 @@ export async function openLabHistoryModal({
     return out;
   };
 
-  const renderRightPanels = (filteredVisits) => {
+  /**
+   * Transform a visit's panels into opdcard 3-level LabGroup tree:
+   * Level 1: groupName (hi.lab_group.group_name)
+   * Level 2: labname (hi.lab.labname + LN + quick order button)
+   * Level 3: sub-test results (fieldlabel, labresult, flag_status, unit, ref)
+   */
+  const buildLabGroupTree = (visit) => {
+    if (!visit || !Array.isArray(visit.panels)) return [];
+    const groupMap = new Map();
+
+    for (const p of visit.panels) {
+      const grpKey = (p.groupName || 'LAB').trim() || 'LAB';
+      if (!groupMap.has(grpKey)) {
+        groupMap.set(grpKey, {
+          name: grpKey,
+          _level: 1,
+          _panelCount: 0,
+          _abnormalCount: 0,
+          _children: [],
+        });
+      }
+      const grpNode = groupMap.get(grpKey);
+      grpNode._panelCount += 1;
+      grpNode._abnormalCount += Number(p.abnormalCount || 0);
+
+      const leafChildren = (p.results || []).map((r) => ({
+        _level: 3,
+        ln: p.ln,
+        lab_code_local: r.code,
+        name: r.label || r.code,
+        result: r.value || '-',
+        flag_status: r.flag || '',
+        unit: r.unit || '',
+        ref: r.normal || '',
+        note: r.comment || '',
+      }));
+
+      if (!leafChildren.length) {
+        leafChildren.push({
+          _level: 3,
+          _isPending: true,
+          ln: p.ln,
+          name: p.finish ? 'ไม่มีรายละเอียดผลย่อยใน labresult' : 'กำลังรอผลตรวจจากห้องปฏิบัติการ...',
+          result: '',
+          flag_status: '',
+          unit: '',
+          ref: '',
+          note: '',
+        });
+      }
+
+      grpNode._children.push({
+        _level: 2,
+        name: p.labname,
+        _ln: p.ln,
+        _labcode: p.labcode,
+        _oappCln: p.oappCln,
+        _price: p.price || 0,
+        _finish: p.finish,
+        _approve: p.approve || '',
+        _srvdate: p.srvdate || '',
+        _srvtime: p.srvtime || '',
+        _comment: p.comment || '',
+        _abnormalCount: p.abnormalCount || 0,
+        result: '',
+        flag_status: '',
+        unit: p.finish ? 'ออกผลแล้ว' : 'รอผล',
+        ref: p.approve ? `รับรอง: ${p.approve}` : (p.srvdate ? `รายงาน: ${p.srvdate} ${p.srvtime || ''}` : ''),
+        _children: leafChildren,
+      });
+    }
+
+    return Array.from(groupMap.values());
+  };
+
+  const renderRightTabulator = (filteredVisits) => {
+    destroyLabTable();
     const visit = filteredVisits[activeVisitIdx] || null;
     if (!visit) {
       elActiveVisitTitle.textContent = 'รายละเอียดผลตรวจ LAB';
       elPanelCount.textContent = '0 รายการ';
-      elPanelList.innerHTML = `<div class="lhm-empty-state">ไม่พบข้อมูลผลตรวจ LAB ที่ตรงกับเงื่อนไข</div>`;
+      elTabulatorEl.innerHTML = '<div class="lhm-empty-state" style="padding:2.5rem;">ไม่พบข้อมูลผลตรวจ LAB ที่ตรงกับเงื่อนไข</div>';
       return;
     }
 
@@ -239,98 +334,175 @@ export async function openLabHistoryModal({
     elActiveVisitTitle.textContent = metaParts.join(' • ');
     elPanelCount.textContent = `${visit.finishedPanels}/${visit.totalPanels} รายการ`;
 
-    elPanelList.innerHTML = visit.panels.map((p) => {
-      const dupMsg = checkDuplicateLab ? checkDuplicateLab(p.labcode) : null;
-      const orderBtnHtml = onOrderLab
-        ? (dupMsg
-            ? `<span class="badge badge-warning" title="${escapeHtml(dupMsg)}">สั่งแล้ว</span>`
-            : `<button type="button" class="btn btn-xs lhm-btn-order" data-order-code="${escapeHtml(p.labcode)}" data-order-cln="${escapeHtml(p.oappCln)}" data-order-name="${escapeHtml(p.labname)}" data-order-price="${p.price || 0}" title="เพิ่มรายการ LAB นี้ลงในตะกร้านัด">+ สั่ง LAB นี้</button>`)
-        : '';
+    const treeData = buildLabGroupTree(visit);
+    treeExpanded = true;
+    elTabulatorEl.innerHTML = '';
 
-      const statusBadge = p.finish
-        ? '<span class="badge badge-success">ออกผลแล้ว</span>'
-        : '<span class="badge badge-neutral">รอผล</span>';
-
-      const abnBadge = p.abnormalCount > 0
-        ? `<span class="lhm-abn-pill">ผิดปกติ ${p.abnormalCount}</span>`
-        : '';
-
-      const rowsHtml = p.results.length
-        ? p.results.map((r, idx) => {
-            const flagCls = r.flag ? `is-flag-${r.flag}` : '';
-            const showCodeSub = r.label.toUpperCase() !== r.code.toUpperCase() && r.code;
-            return `
-              <tr class="lhm-res-row ${idx % 2 === 1 ? 'is-alt' : ''} ${flagCls}">
-                <td class="lhm-col-name">
-                  <span class="lhm-res-label">${escapeHtml(r.label)}</span>
-                  ${showCodeSub ? `<span class="lhm-res-code">${escapeHtml(r.code)}</span>` : ''}
-                </td>
-                <td class="lhm-col-val">
-                  <span class="lhm-val-text ${flagCls}">${escapeHtml(r.value || '-')}</span>
-                </td>
-                <td class="lhm-col-unit">${escapeHtml(r.unit || '')}</td>
-                <td class="lhm-col-normal">${escapeHtml(r.normal || '-')}</td>
-                <td class="lhm-col-flag">
-                  ${flagBadgeHtml(r.flag)}
-                  ${r.comment ? `<span class="lhm-res-comment">${escapeHtml(r.comment)}</span>` : ''}
-                </td>
-              </tr>
-            `;
-          }).join('')
-        : `<tr><td colspan="5" class="lhm-pending-row">${p.finish ? 'ไม่มีรายละเอียดผลย่อยในตาราง labresult' : 'กำลังรอผลตรวจจากห้องปฏิบัติการ...'}</td></tr>`;
-
-      const metaFoot = [
-        p.srvdate ? `รายงานผล: ${p.srvdate}${p.srvtime ? ` ${p.srvtime} น.` : ''}` : '',
-        p.approve ? `ผู้รายงาน/รับรอง: ${p.approve}` : '',
-        p.comment ? `หมายเหตุ: ${p.comment}` : '',
-      ].filter(Boolean).join(' • ');
-
-      return `
-        <div class="lhm-panel-card ${p.abnormalCount > 0 ? 'has-abnormal' : ''}">
-          <div class="lhm-panel-head">
-            <div class="lhm-panel-head-left">
-              <span class="lrm-code-pill">${escapeHtml(p.oappCln)}</span>
-              <span class="lhm-panel-name">${escapeHtml(p.labname)}</span>
-              ${statusBadge}
-              ${abnBadge}
-            </div>
-            <div class="lhm-panel-head-right">
-              <span class="lhm-ln-tag font-mono">LN ${p.ln}</span>
-              ${orderBtnHtml}
-            </div>
-          </div>
-          <table class="lhm-res-table">
-            <thead>
-              <tr>
-                <th>รายการตรวจ</th>
-                <th style="width:110px; text-align:right;">ผลตรวจ</th>
-                <th style="width:82px;">หน่วย</th>
-                <th style="width:120px;">ค่าปกติ</th>
-                <th style="width:110px;">สถานะ</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-          ${metaFoot ? `<div class="lhm-panel-foot">${escapeHtml(metaFoot)}</div>` : ''}
-        </div>
-      `;
-    }).join('');
-
-    if (onOrderLab) {
-      elPanelList.querySelectorAll('.lhm-btn-order').forEach((btn) => {
-        btn.onclick = () => {
-          const ok = onOrderLab({
-            code: btn.dataset.orderCode,
-            oappCln: btn.dataset.orderCln,
-            name: btn.dataset.orderName,
-            price: Number(btn.dataset.orderPrice || 0),
-          });
-          if (ok) {
-            renderRightPanels(getFilteredVisits());
-          }
-        };
-      });
+    if (typeof window.Tabulator !== 'function') {
+      elTabulatorEl.innerHTML = '<div class="lhm-empty-state" style="color:#dc2626;">ไม่พบไลบรารี Tabulator</div>';
+      return;
     }
+
+    labTable = new window.Tabulator(elTabulatorEl, {
+      data: treeData,
+      height: '100%',
+      layout: 'fitColumns',
+      placeholder: 'ไม่มีรายการผลแลปที่แสดงได้',
+      dataTree: true,
+      dataTreeStartExpanded: true,
+      dataTreeElementColumn: 'name',
+      dataTreeChildIndent: 16,
+      columnHeaderSortMulti: false,
+      rowFormatter: (row) => {
+        const d = row.getData();
+        const el = row.getElement();
+        el.classList.remove(
+          'lab-group-row',
+          'lab-group-l1',
+          'lab-group-l2',
+          'lgpt-row-CH',
+          'lgpt-row-CL',
+          'lgpt-row-C',
+          'lgpt-row-H',
+          'lgpt-row-L',
+          'lgpt-row-POS',
+          'lgpt-row-NEG',
+          'lgpt-row-ABN',
+          'lgpt-row-A',
+          'lhm-tree-pending'
+        );
+        if (d._level === 1) {
+          el.classList.add('lab-group-row', 'lab-group-l1');
+        } else if (d._level === 2) {
+          el.classList.add('lab-group-row', 'lab-group-l2');
+        } else {
+          if (d._isPending) {
+            el.classList.add('lhm-tree-pending');
+          } else if (d.flag_status) {
+            el.classList.add(`lgpt-row-${d.flag_status}`);
+          }
+        }
+      },
+      columns: [
+        {
+          title: 'LAB NAME',
+          field: 'name',
+          minWidth: 210,
+          widthGrow: 2.2,
+          headerSort: false,
+          hozAlign: 'left',
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const val = String(cell.getValue() || '');
+            if (d._level === 1) {
+              const abn = d._abnormalCount > 0 ? ` <span class="lhm-abn-pill">ผิดปกติ ${d._abnormalCount}</span>` : '';
+              return `<span class="lhm-l1-title">${escapeHtml(val)}</span> <span class="lhm-l1-cnt">(${d._panelCount})</span>${abn}`;
+            }
+            if (d._level === 2) {
+              const codePill = d._oappCln ? `<span class="lrm-code-pill" style="margin-right:0.35rem;">${escapeHtml(d._oappCln)}</span>` : '';
+              const lnSub = d._ln ? `<span class="lhm-ln-tag font-mono" style="margin-left:0.4rem;">LN ${d._ln}</span>` : '';
+              return `${codePill}<span class="lhm-l2-title">${escapeHtml(val)}</span>${lnSub}`;
+            }
+            const showCode = d.lab_code_local && d.lab_code_local.toUpperCase() !== val.toUpperCase();
+            return `<span class="lhm-res-label">${escapeHtml(val)}</span>${showCode ? `<span class="lhm-res-code">${escapeHtml(d.lab_code_local)}</span>` : ''}`;
+          },
+        },
+        {
+          title: 'RESULT',
+          field: 'result',
+          width: 145,
+          headerSort: false,
+          hozAlign: 'center',
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            if (d._level === 1) return '';
+            if (d._level === 2) {
+              if (!onOrderLab || !d._labcode) return '';
+              const dupMsg = checkDuplicateLab ? checkDuplicateLab(d._labcode) : null;
+              if (dupMsg) {
+                const badge = document.createElement('span');
+                badge.className = 'badge badge-warning';
+                badge.title = dupMsg;
+                badge.textContent = 'สั่งแล้ว';
+                return badge;
+              }
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'btn btn-xs lhm-btn-order';
+              btn.textContent = '+ สั่ง LAB นี้';
+              btn.title = 'เพิ่มรายการ LAB นี้ลงในตะกร้านัด';
+              btn.onclick = (e) => {
+                e.stopPropagation();
+                const ok = onOrderLab({
+                  code: d._labcode,
+                  oappCln: d._oappCln,
+                  name: d.name,
+                  price: d._price || 0,
+                });
+                if (ok) {
+                  cell.getRow().reformat();
+                }
+              };
+              return btn;
+            }
+            const v = String(cell.getValue() ?? '');
+            if (!v) return '';
+            const cls = d.flag_status ? `flg-${d.flag_status}` : '';
+            return `<span class="lhm-tab-val ${cls}">${escapeHtml(v)}</span>`;
+          },
+        },
+        {
+          title: 'FLAG',
+          field: 'flag_status',
+          width: 76,
+          headerSort: false,
+          hozAlign: 'center',
+          formatter: (cell) => {
+            const v = String(cell.getValue() || '').trim();
+            if (!v) return '';
+            const span = document.createElement('span');
+            span.className = `lgpt-flag-badge flg-${v}`;
+            if (FLAG_TITLES[v]) span.title = FLAG_TITLES[v];
+            span.textContent = v;
+            return span;
+          },
+        },
+        {
+          title: 'UNIT',
+          field: 'unit',
+          width: 96,
+          headerSort: false,
+          hozAlign: 'center',
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const v = String(cell.getValue() || '').trim();
+            if (d._level === 2) {
+              return d._finish
+                ? '<span class="badge badge-success" style="font-size:0.68rem;">ออกผลแล้ว</span>'
+                : '<span class="badge badge-neutral" style="font-size:0.68rem;">รอผล</span>';
+            }
+            return `<span class="lhm-col-unit">${escapeHtml(v)}</span>`;
+          },
+        },
+        {
+          title: 'REFERENCE RANGE',
+          field: 'ref',
+          minWidth: 145,
+          widthGrow: 1.2,
+          headerSort: false,
+          hozAlign: 'left',
+          formatter: (cell) => {
+            const d = cell.getRow().getData();
+            const v = String(cell.getValue() || '').trim();
+            if (d._level === 2) {
+              return v ? `<span class="lhm-l2-meta" title="${escapeHtml(v)}">${escapeHtml(v)}</span>` : '';
+            }
+            const noteHtml = d.note ? `<span class="lhm-res-comment">${escapeHtml(d.note)}</span>` : '';
+            return `<span class="lhm-col-normal">${escapeHtml(v)}</span>${noteHtml}`;
+          },
+        },
+      ],
+    });
   };
 
   const renderVisitsView = (filteredVisits, scrollActive = false) => {
@@ -339,7 +511,7 @@ export async function openLabHistoryModal({
 
     if (!filteredVisits.length) {
       elVisitList.innerHTML = '<div class="lhm-empty-state">ไม่พบประวัติผลตรวจ LAB</div>';
-      renderRightPanels(filteredVisits);
+      renderRightTabulator(filteredVisits);
       return;
     }
 
@@ -372,11 +544,11 @@ export async function openLabHistoryModal({
       elVisitList.querySelector('.lhm-visit-item.active')?.scrollIntoView({ block: 'nearest' });
     }
 
-    renderRightPanels(filteredVisits);
+    renderRightTabulator(filteredVisits);
   };
 
   const renderCompareView = (filteredVisits) => {
-    // Collect up to 8 most recent visits that have at least one result
+    destroyLabTable();
     const visitsWithResults = filteredVisits
       .filter(v => v.panels.some(p => p.results.length > 0))
       .slice(0, 8);
@@ -386,7 +558,6 @@ export async function openLabHistoryModal({
       return;
     }
 
-    // Build rows keyed by labcode|code
     const rowMap = new Map();
     for (const v of visitsWithResults) {
       for (const p of v.panels) {
@@ -396,6 +567,7 @@ export async function openLabHistoryModal({
             rowMap.set(rowKey, {
               labcode: p.labcode,
               labname: p.labname,
+              groupName: p.groupName || 'LAB',
               code: r.code,
               label: r.label,
               unit: r.unit,
@@ -428,7 +600,7 @@ export async function openLabHistoryModal({
         const flagCls = res.flag ? `is-flag-${res.flag}` : '';
         const flagIcon = (res.flag === 'CH' || res.flag === 'CL' || res.flag === 'C')
           ? ' !'
-          : (res.flag === 'H' ? ' ▲' : (res.flag === 'L' ? ' ▼' : (res.flag === 'A' ? ' ●' : '')));
+          : (res.flag === 'H' ? ' ▲' : (res.flag === 'L' ? ' ▼' : (res.flag ? ' ●' : '')));
         return `<td class="lhm-cmp-val ${flagCls}" title="${escapeHtml(`${row.label}: ${res.value} ${res.unit || ''} (ปกติ: ${res.normal || '-'})`)}">${escapeHtml(res.value || '-')}${flagIcon}</td>`;
       }).join('');
 
@@ -463,17 +635,19 @@ export async function openLabHistoryModal({
 
   const renderAll = (scrollActive = false) => {
     if (loading) {
+      destroyLabTable();
       elVisitList.innerHTML = '<div class="lhm-empty-state">กำลังโหลดประวัติผล LAB...</div>';
-      elPanelList.innerHTML = '<div class="lhm-empty-state">กำลังดึงข้อมูลจากฐานข้อมูล HIS...</div>';
+      elTabulatorEl.innerHTML = '<div class="lhm-empty-state" style="padding:2.5rem;">กำลังดึงข้อมูลจากฐานข้อมูล HIS...</div>';
       elCompareContent.innerHTML = '<div class="lhm-empty-state" style="padding:2.5rem;">กำลังโหลดประวัติผล LAB...</div>';
       elSummaryText.textContent = 'กำลังโหลด...';
       return;
     }
 
     if (loadError) {
+      destroyLabTable();
       const errHtml = `<div class="lhm-empty-state" style="color:#dc2626;">ไม่สามารถโหลดประวัติ LAB ได้: ${escapeHtml(loadError)}</div>`;
       elVisitList.innerHTML = errHtml;
-      elPanelList.innerHTML = errHtml;
+      elTabulatorEl.innerHTML = errHtml;
       elCompareContent.innerHTML = errHtml;
       elSummaryText.textContent = '';
       return;
@@ -515,7 +689,6 @@ export async function openLabHistoryModal({
     try {
       const res = await api(`/api/oapp/lab-history?hn=${encodeURIComponent(hn)}&months=${encodeURIComponent(months)}`);
       cacheByMonths.set(months, res);
-      // Guard if user switched range while request was in flight
       if (activeMonths === months) {
         payload = res;
         loading = false;
@@ -532,6 +705,7 @@ export async function openLabHistoryModal({
   };
 
   const closeModal = () => {
+    destroyLabTable();
     document.removeEventListener('keydown', onModalKeydown, true);
     backdrop.remove();
     if (typeof onClose === 'function') onClose();
@@ -574,6 +748,22 @@ export async function openLabHistoryModal({
     if (e.target === backdrop) closeModal();
   };
 
+  if (elBtnToggleTree) {
+    elBtnToggleTree.onclick = () => {
+      if (!labTable) return;
+      treeExpanded = !treeExpanded;
+      const walk = (rows) => {
+        for (const r of rows) {
+          if (treeExpanded) r.treeExpand();
+          else r.treeCollapse();
+          const kids = r.getTreeChildren?.() || [];
+          if (kids.length) walk(kids);
+        }
+      };
+      walk(labTable.getRows());
+    };
+  }
+
   backdrop.querySelectorAll('[data-lhm-view]').forEach((tab) => {
     tab.onclick = () => {
       activeView = tab.dataset.lhmView || 'visits';
@@ -588,7 +778,7 @@ export async function openLabHistoryModal({
 
   backdrop.querySelectorAll('[data-lhm-months]').forEach((btn) => {
     btn.onclick = () => {
-      const m = btn.dataset.lhmMonths || '12';
+      const m = btn.dataset.lhmMonths || 'all';
       if (m !== activeMonths) loadData(m);
     };
   });

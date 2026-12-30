@@ -2201,6 +2201,8 @@ export default async function oappRoutes(fastify) {
               TRIM(l.labcode) AS labcode,
               COALESCE(NULLIF(TRIM(lb.labname), ''), TRIM(l.labcode)) AS labname,
               COALESCE(lb.pricelab, 0) AS pricelab,
+              TRIM(COALESCE(lb.labgroup, '')) AS group_id,
+              COALESCE(NULLIF(TRIM(lg.group_name), ''), 'LAB') AS group_name,
               DATE_FORMAT(l.vstdttm, '%Y-%m-%d %H:%i:%s') AS vstdttm,
               DATE_FORMAT(l.senddate, '%Y-%m-%d') AS senddate,
               l.sendtime,
@@ -2218,6 +2220,7 @@ export default async function oappRoutes(fastify) {
               ) AS clinic_name
        FROM lbbk l
        LEFT JOIN lab lb ON lb.labcode = l.labcode
+       LEFT JOIN lab_group lg ON lg.id = lb.labgroup
        LEFT JOIN ovst o ON o.vn = l.vn
        LEFT JOIN cln c ON BINARY c.cln = o.cln
        WHERE ${whereParts.join(' AND ')}
@@ -2348,7 +2351,7 @@ export default async function oappRoutes(fastify) {
       if (!normStr) return '';
 
       if (/^negative$/i.test(normStr)) {
-        if (/^(positive|pos\b|reactive|\+|\d\+)/i.test(valStr)) return 'A';
+        if (/^(positive|pos\b|reactive|\+|\d\+)/i.test(valStr)) return 'POS';
         return '';
       }
 
@@ -2461,6 +2464,8 @@ export default async function oappRoutes(fastify) {
         labcode: o.labcode,
         oappCln: encodeLabForOapp(o.labcode),
         labname: o.labname,
+        groupId: o.group_id || '',
+        groupName: o.group_name || 'LAB',
         price: Number(o.pricelab || 0),
         finish: isFinished,
         srvdate: o.srvdate && !o.srvdate.startsWith('0000') ? o.srvdate : '',
