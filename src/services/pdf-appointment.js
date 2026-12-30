@@ -304,9 +304,9 @@ function buildChronologicalSteps(page) {
 }
 
 /**
- * Generates Universal Elderly-Friendly A5 Landscape Appointment PDF Buffer
+ * Generates Universal Elderly-Friendly Appointment PDF Buffer (default: A4 Portrait; supports A5 Landscape)
  * Complete HIS data (HN, Name, Age, Rights, Doctor, Clinic, Chronological LAB/XRAY/PRCD/Clinic,
- * Fasting/Prep Checklist, Advice, Phone, Printer & Timestamp) in 1 clean A5 page.
+ * Fasting/Prep Checklist, Advice, Phone, Printer & Timestamp) in 1 clean top-half slip.
  */
 export async function generateAppointmentPdfBuffer({
   hospital,
@@ -314,11 +314,12 @@ export async function generateAppointmentPdfBuffer({
   pages,
   advice = '',
   printerName = '-',
-  pageSize = 'A5',
+  pageSize = 'A4',
   registerBeforeMins = config.registerBeforeMins,
 }) {
   const PAGE_W = 595.28;
-  const PAGE_H = pageSize === 'A4' ? 841.89 : 841.89 / 2; // 420.94 pt (A5 Landscape)
+  const SLIP_H = 841.89 / 2; // 420.94 pt (A5 Landscape slip height)
+  const PAGE_H = pageSize === 'A4' ? 841.89 : SLIP_H; // 841.89 pt (A4 Portrait) or 420.94 pt (A5 Landscape)
   const formattedNow = formatNowBangkok();
 
   const hospName = hospital?.hi_hsp_nm
@@ -841,7 +842,7 @@ export async function generateAppointmentPdfBuffer({
     setBold(12.5).text(
       '*กรุณามาตรงเวลานัด เพื่อความสะดวกและรักษาสิทธิ์การรับบริการของท่าน*',
       18,
-      PAGE_H - 19,
+      SLIP_H - 19,
       { width: PAGE_W - 36, align: 'center', lineBreak: false }
     );
   }

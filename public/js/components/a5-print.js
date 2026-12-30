@@ -26,7 +26,7 @@ export async function openA5PrintModal(oappId, autoPrint = false, options = {}) 
   backdrop.innerHTML = `
     <div class="modal-box wide" style="max-width:960px; height:88vh;">
       <div class="modal-header">
-        <h3 class="card-title">ใบนัดตรวจ A5 (PDF Stream) — เลขที่นัด #${oappId}</h3>
+        <h3 class="card-title">ใบนัดตรวจ A4 แนวตั้ง (PDF Stream) — เลขที่นัด #${oappId}</h3>
         <div class="flex gap-2">
           <button type="button" class="btn btn-primary" id="btn-pdf-print">พิมพ์ใบนัด</button>
           <a href="${pdfUrl}" target="_blank" rel="noopener" class="btn btn-outline">เปิดแท็บใหม่</a>

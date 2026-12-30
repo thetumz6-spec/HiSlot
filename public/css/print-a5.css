@@ -114,7 +114,7 @@
 
 @media print {
   @page {
-    size: A5 portrait;
+    size: A4 portrait;
     margin: 5mm;
   }
   body > *:not(#a5-print-host) {
