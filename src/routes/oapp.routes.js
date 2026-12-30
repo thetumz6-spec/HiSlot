@@ -203,6 +203,44 @@ export default async function oappRoutes(fastify) {
     );
     const allApptRows = [...allApptRowsDesc].reverse();
 
+    // If a specific VN was requested, resolve its appointment date (fudate) in oapp
+    let vnAppointmentDate = null;
+    if (vnRaw && Number(vnRaw) > 0) {
+      const targetVn = Number(vnRaw);
+      let vnOappRows = allApptRows.filter(r => Number(r.vn || 0) === targetVn && r.fudate && !String(r.fudate).startsWith('0000'));
+      if (!vnOappRows.length) {
+        vnOappRows = await query(
+          `SELECT o.id, o.vn, o.cln, o.slot_id,
+                  DATE_FORMAT(o.fudate,'%Y-%m-%d') AS fudate, o.futime
+           FROM oapp o
+           WHERE o.vn = ?
+             AND o.fudate IS NOT NULL
+             AND o.fudate > '0000-00-00'
+           ORDER BY o.fudate DESC, o.futime ASC, o.id ASC
+           LIMIT 30`,
+          [targetVn]
+        );
+      }
+      if (vnOappRows.length) {
+        const rankRow = (r) => {
+          const t = detectItemTypeFromOappCln(r.cln);
+          const isClinic = t === 'CLINIC' ? 1 : 0;
+          const hasSlot = Number(r.slot_id || 0) > 0 ? 1 : 0;
+          const isUpcoming = String(r.fudate || '') >= todayYmd ? 1 : 0;
+          return isClinic * 100 + hasSlot * 10 + isUpcoming;
+        };
+        const sortedVnRows = [...vnOappRows].sort((a, b) => {
+          const diffRank = rankRow(b) - rankRow(a);
+          if (diffRank !== 0) return diffRank;
+          const da = String(a.fudate || '');
+          const db = String(b.fudate || '');
+          if (da !== db) return da < db ? 1 : -1;
+          return Number(a.id || 0) - Number(b.id || 0);
+        });
+        vnAppointmentDate = sortedVnRows[0]?.fudate || null;
+      }
+    }
+
     const upcomingCount = allApptRows.filter(r => r.fudate >= todayYmd).length;
     const past3mCount = allApptRows.filter(r => r.fudate < todayYmd).length;
     const dctMap = await resolveDctNameMap([
@@ -268,6 +306,7 @@ export default async function oappRoutes(fastify) {
       sameDayVisits: todayVisits,
       incomingCln,
       resolvedClinic,
+      vnAppointmentDate,
       upcomingCount,
       past3mCount,
       upcomingAppointments: allApptRows.map(r => {

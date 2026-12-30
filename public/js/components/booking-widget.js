@@ -3804,9 +3804,27 @@ export async function mountBookingWidget(container, options = {}) {
         upTitle.textContent = `รายการนัดของ HN ${data.patient.hn} (${initCount} รายการ)`;
       }
 
+      if (opts?.focusVnApptDate && data.vnAppointmentDate && /^\d{4}-\d{2}-\d{2}$/.test(data.vnAppointmentDate)) {
+        const targetYmd = data.vnAppointmentDate;
+        state.selectedDate = targetYmd;
+        elDate.value = targetYmd;
+        const [sY, sM] = String(state.calStartMonth || todayYmd.slice(0, 7)).split('-').map(Number);
+        const [tY, tM] = targetYmd.split('-').map(Number);
+        const diffM = (tY - sY) * 12 + (tM - sM);
+        if (diffM < 0 || diffM >= 9) {
+          state.calStartMonth = targetYmd.slice(0, 7);
+          state.calQuarterOffset = 0;
+        } else {
+          state.calQuarterOffset = Math.max(0, Math.min(6, Math.floor(diffM / 3) * 3));
+        }
+      }
+
       updateUpcomingFilterUI();
       renderBasketTable();
       await Promise.all([load12MonthCalendar(), loadAvailability()]);
+      if (opts?.focusVnApptDate && data.vnAppointmentDate) {
+        highlightSelectedDayInCalendar(true);
+      }
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -5742,7 +5760,9 @@ export async function mountBookingWidget(container, options = {}) {
   }
 
   if (initialHn || initialVn) {
-    await lookupPatient(initialHn, initialVn, initialCln);
+    await lookupPatient(initialHn, initialVn, initialCln, {
+      focusVnApptDate: Boolean(String(initialVn || '').trim()),
+    });
     if (elCln.value || state.selectedCln) {
       focusActiveSlotCard();
     }
