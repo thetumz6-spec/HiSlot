@@ -1146,11 +1146,11 @@ export default async function oappRoutes(fastify) {
     };
   });
 
-  // Stream A5 PDF directly (matching d:\api\pdf-api\controllers\appointment.js)
+  // Stream Appointment PDF directly (default: A4 Portrait; supports ?size=A5)
   fastify.get('/api/oapp/pdf/:id', async (request, reply) => {
     await optionalAuth(request);
     const id = Number(request.params.id);
-    const pageSize = String(request.query?.size || 'A5').toUpperCase() === 'A4' ? 'A4' : 'A5';
+    const pageSize = String(request.query?.size || 'A4').toUpperCase() === 'A5' ? 'A5' : 'A4';
 
     const rows = await query(
       `SELECT o.id, o.vn, o.an, o.hn, DATE_FORMAT(o.vstdate,'%Y-%m-%d') AS vstdate, o.vsttime,
@@ -2117,6 +2117,330 @@ export default async function oappRoutes(fastify) {
         patient_name: String(r.patient_name || '').trim() || `HN ${r.hn}`,
         futimeText: intToTimeStr(r.futime),
       })),
+    };
+  });
+
+  // Historical LAB results for a patient (hi.lbbk + hi.labresult + hi.lab + hi.lablabel + hi.labcomment)
+  fastify.get('/api/oapp/lab-history', async (request, reply) => {
+    const hn = Number(String(request.query?.hn || '').trim());
+    if (!hn || !Number.isFinite(hn)) {
+      return reply.code(400).send({ error: 'กรุณาระบุ HN ผู้ป่วย' });
+    }
+
+    const monthsRaw = String(request.query?.months || '12').trim().toLowerCase();
+    const months = monthsRaw === 'all' ? 0 : Math.min(120, Math.max(1, Number(monthsRaw) || 12));
+    const limit = Math.min(600, Math.max(20, Number(request.query?.limit || 300)));
+
+    const whereParts = ['l.hn = ?'];
+    const params = [hn];
+    if (months > 0) {
+      whereParts.push("l.senddate >= DATE_SUB(CURDATE(), INTERVAL ? MONTH)");
+      params.push(months);
+    }
+
+    // Respect confidential/blocked lab codes from hi.setup (blocklab / fixlabnotshw)
+    const parseCodeList = (raw) =>
+      String(raw || '')
+        .replace(/['"]/g, '')
+        .split(/[,;\s]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    let hiddenLabCodes = new Set();
+    try {
+      const setupRows = await query('SELECT blocklab, fixlabnotshw FROM setup LIMIT 1');
+      if (setupRows[0]) {
+        for (const c of [...parseCodeList(setupRows[0].blocklab), ...parseCodeList(setupRows[0].fixlabnotshw)]) {
+          hiddenLabCodes.add(c);
+        }
+      }
+    } catch {
+      // fail-open if setup columns not present
+    }
+
+    const rawOrderRows = await query(
+      `SELECT l.ln, l.vn, l.an, l.hn,
+              TRIM(l.labcode) AS labcode,
+              COALESCE(NULLIF(TRIM(lb.labname), ''), TRIM(l.labcode)) AS labname,
+              COALESCE(lb.pricelab, 0) AS pricelab,
+              DATE_FORMAT(l.vstdttm, '%Y-%m-%d %H:%i:%s') AS vstdttm,
+              DATE_FORMAT(l.senddate, '%Y-%m-%d') AS senddate,
+              l.sendtime,
+              DATE_FORMAT(l.srvdate, '%Y-%m-%d') AS srvdate,
+              l.srvtime,
+              l.finish,
+              TRIM(COALESCE(l.approve, '')) AS approve,
+              TRIM(COALESCE(l.reportby, '')) AS reportby,
+              TRIM(COALESCE(l.requestby, '')) AS requestby,
+              TRIM(COALESCE(l.labcomment, '')) AS labcomment,
+              COALESCE(
+                NULLIF(TRIM(c.dspname), ''),
+                NULLIF(TRIM(c.namecln), ''),
+                TRIM(COALESCE(o.cln, ''))
+              ) AS clinic_name
+       FROM lbbk l
+       LEFT JOIN lab lb ON lb.labcode = l.labcode
+       LEFT JOIN ovst o ON o.vn = l.vn
+       LEFT JOIN cln c ON BINARY c.cln = o.cln
+       WHERE ${whereParts.join(' AND ')}
+       ORDER BY COALESCE(NULLIF(l.senddate, '0000-00-00'), DATE(l.vstdttm)) DESC, l.sendtime DESC, l.ln DESC
+       LIMIT ?`,
+      [...params, limit]
+    );
+
+    const orderRows = hiddenLabCodes.size
+      ? rawOrderRows.filter(r => !hiddenLabCodes.has(r.labcode))
+      : rawOrderRows;
+
+    if (!orderRows.length) {
+      return {
+        hn,
+        months: monthsRaw,
+        totalOrders: 0,
+        totalVisits: 0,
+        visits: [],
+      };
+    }
+
+    const lns = orderRows.map(r => Number(r.ln)).filter(n => n > 0);
+    const labcodes = Array.from(new Set(orderRows.map(r => r.labcode).filter(Boolean)));
+
+    const lnPlaceholders = lns.map(() => '?').join(',');
+    const lcPlaceholders = labcodes.map(() => '?').join(',');
+
+    const [resultRows, labelRows, commentRows] = await Promise.all([
+      lns.length
+        ? query(
+            `SELECT ln, TRIM(labcode) AS labcode,
+                    TRIM(COALESCE(lab_code_local, '')) AS lab_code_local,
+                    TRIM(COALESCE(lab_name, '')) AS lab_name,
+                    TRIM(COALESCE(labresult, '')) AS labresult,
+                    TRIM(COALESCE(unit, '')) AS unit,
+                    TRIM(COALESCE(normal, '')) AS normal,
+                    TRIM(COALESCE(comment, '')) AS comment
+             FROM labresult
+             WHERE ln IN (${lnPlaceholders})
+             ORDER BY ln DESC, labcode ASC, lab_code_local ASC`,
+            lns
+          )
+        : [],
+      labcodes.length
+        ? query(
+            `SELECT id, TRIM(labcode) AS labcode,
+                    TRIM(COALESCE(fieldname, '')) AS fieldname,
+                    TRIM(COALESCE(fieldlabel, '')) AS fieldlabel,
+                    TRIM(COALESCE(unit, '')) AS unit,
+                    TRIM(COALESCE(normal, '')) AS normal,
+                    TRIM(COALESCE(crimin, '')) AS crimin,
+                    TRIM(COALESCE(crimax, '')) AS crimax,
+                    TRIM(COALESCE(critext, '')) AS critext
+             FROM lablabel
+             WHERE labcode IN (${lcPlaceholders})
+             ORDER BY id ASC`,
+            labcodes
+          ).catch(() => [])
+        : [],
+      lns.length
+        ? query(
+            `SELECT ln, TRIM(COALESCE(txtcomment, '')) AS txtcomment
+             FROM labcomment
+             WHERE ln IN (${lnPlaceholders})`,
+            lns
+          ).catch(() => [])
+        : [],
+    ]);
+
+    const labelMap = new Map();
+    for (const lb of labelRows) {
+      const key = `${lb.labcode}|${lb.fieldname.toUpperCase()}`;
+      if (!labelMap.has(key)) {
+        labelMap.set(key, lb);
+      }
+    }
+
+    const resolveLabel = (labcode, localCode) => {
+      const u = String(localCode || '').toUpperCase();
+      if (!u) return null;
+      return (
+        labelMap.get(`${labcode}|${u}`) ||
+        labelMap.get(`${labcode}|B${u}`) ||
+        labelMap.get(`${labcode}|BB${u}`) ||
+        labelMap.get(`${labcode}|V${u}`) ||
+        labelMap.get(`${labcode}|A${u}`) ||
+        null
+      );
+    };
+
+    const extraCommentMap = new Map();
+    for (const c of commentRows) {
+      if (c.txtcomment) {
+        const prev = extraCommentMap.get(Number(c.ln));
+        extraCommentMap.set(Number(c.ln), prev ? `${prev}\n${c.txtcomment}` : c.txtcomment);
+      }
+    }
+
+    const detectAbnormalFlag = (valRaw, normalRaw, lbl) => {
+      const valStr = String(valRaw || '').trim();
+      if (!valStr || valStr === '-') return '';
+
+      const valMatch = valStr.match(/^([<>]=?)?\s*(-?\d+(?:\.\d+)?)/);
+      const op = valMatch ? (valMatch[1] || '') : '';
+      const numVal = valMatch ? Number(valMatch[2]) : NaN;
+      const hasNum = Number.isFinite(numVal);
+
+      // 1. Check critical thresholds from hi.lablabel (crimin / crimax / critext)
+      if (lbl) {
+        const criMinNum = lbl.crimin ? Number(String(lbl.crimin).replace(/^[<>]=?\s*/, '')) : NaN;
+        const criMaxNum = lbl.crimax ? Number(String(lbl.crimax).replace(/^[<>]=?\s*/, '')) : NaN;
+        if (hasNum && Number.isFinite(criMaxNum) && (numVal > criMaxNum || (op.startsWith('>') && numVal >= criMaxNum))) {
+          return 'CH';
+        }
+        if (hasNum && Number.isFinite(criMinNum) && (numVal < criMinNum || (op.startsWith('<') && numVal <= criMinNum))) {
+          return 'CL';
+        }
+        if (lbl.critext && lbl.critext !== '-') {
+          const criL = lbl.critext.toLowerCase().replace(/\([^)]*\)/g, '').trim();
+          const resL = valStr.toLowerCase();
+          if (criL && resL === criL) return 'C';
+        }
+      }
+
+      // 2. Check normal reference range
+      const normStr = String(normalRaw || '').trim();
+      if (!normStr) return '';
+
+      if (/^negative$/i.test(normStr)) {
+        if (/^(positive|pos\b|reactive|\+|\d\+)/i.test(valStr)) return 'A';
+        return '';
+      }
+
+      if (!hasNum) return '';
+
+      const rangeMatch = normStr.match(/(-?\d+(?:\.\d+)?)\s*(?:-|–|~|to)\s*(-?\d+(?:\.\d+)?)/i);
+      if (rangeMatch) {
+        const min = Number(rangeMatch[1]);
+        const max = Number(rangeMatch[2]);
+        if (Number.isFinite(min) && Number.isFinite(max) && max >= min) {
+          if (op.startsWith('>') && numVal >= max) return 'H';
+          if (op.startsWith('<') && numVal <= min) return 'L';
+          if (numVal > max) return 'H';
+          if (numVal < min) return 'L';
+        }
+        return '';
+      }
+
+      const upperMatch = normStr.match(/^(<=?)\s*(-?\d+(?:\.\d+)?)/);
+      if (upperMatch) {
+        const max = Number(upperMatch[2]);
+        if (Number.isFinite(max)) {
+          if (upperMatch[1] === '<' && (numVal >= max || (op.startsWith('>') && numVal >= max))) return 'H';
+          if (upperMatch[1] === '<=' && numVal > max) return 'H';
+        }
+        return '';
+      }
+
+      const lowerMatch = normStr.match(/^(>=?)\s*(-?\d+(?:\.\d+)?)/);
+      if (lowerMatch) {
+        const min = Number(lowerMatch[2]);
+        if (Number.isFinite(min)) {
+          if (lowerMatch[1] === '>' && (numVal <= min || (op.startsWith('<') && numVal <= min))) return 'L';
+          if (lowerMatch[1] === '>=' && numVal < min) return 'L';
+        }
+        return '';
+      }
+
+      return '';
+    };
+
+    const resultsByLn = new Map();
+    for (const r of resultRows) {
+      const ln = Number(r.ln);
+      // Skip empty COMMENT placeholders or completely empty values
+      if (r.lab_code_local.toUpperCase() === 'COMMENT' && !r.labresult && !r.comment) {
+        continue;
+      }
+      const lbl = resolveLabel(r.labcode, r.lab_code_local);
+      const label = (lbl?.fieldlabel && lbl.fieldlabel.trim()) || r.lab_code_local || r.lab_name;
+      const unit = (r.unit && r.unit !== ']' ? r.unit : '') || (lbl?.unit || '');
+      const normal = r.normal || (lbl?.normal || '');
+      const flag = detectAbnormalFlag(r.labresult, normal, lbl);
+
+      if (!resultsByLn.has(ln)) resultsByLn.set(ln, []);
+      resultsByLn.get(ln).push({
+        code: r.lab_code_local || r.labcode,
+        label,
+        value: r.labresult,
+        unit,
+        normal,
+        comment: r.comment,
+        flag,
+        _sortId: lbl?.id ? Number(lbl.id) : 999999,
+      });
+    }
+
+    // Sort each LN's sub-results by hi.lablabel.id (clinical order)
+    for (const list of resultsByLn.values()) {
+      list.sort((a, b) => a._sortId - b._sortId);
+      for (const item of list) delete item._sortId;
+    }
+
+    // Group orders by visit (senddate + vn)
+    const visitMap = new Map();
+    for (const o of orderRows) {
+      const sendDate = o.senddate && !o.senddate.startsWith('0000')
+        ? o.senddate
+        : (o.vstdttm ? o.vstdttm.slice(0, 10) : '');
+      const visitKey = `${sendDate}|${o.vn || 0}`;
+      if (!visitMap.has(visitKey)) {
+        visitMap.set(visitKey, {
+          key: visitKey,
+          date: sendDate,
+          dateThai: sendDate ? formatThaiDateBe(sendDate) : '-',
+          time: intToTimeStr(o.sendtime),
+          vn: Number(o.vn || 0),
+          an: Number(o.an || 0),
+          clinicName: o.clinic_name || '',
+          requestBy: o.requestby || '',
+          totalPanels: 0,
+          finishedPanels: 0,
+          abnormalCount: 0,
+          panels: [],
+        });
+      }
+      const visit = visitMap.get(visitKey);
+      const ln = Number(o.ln);
+      const results = resultsByLn.get(ln) || [];
+      const isFinished = Number(o.finish) === 1 || results.length > 0;
+      const abnormalCount = results.filter(r => r.flag).length;
+      const panelComment = [o.labcomment, extraCommentMap.get(ln) || ''].filter(Boolean).join(' • ');
+
+      visit.totalPanels += 1;
+      if (isFinished) visit.finishedPanels += 1;
+      visit.abnormalCount += abnormalCount;
+
+      visit.panels.push({
+        ln,
+        labcode: o.labcode,
+        oappCln: encodeLabForOapp(o.labcode),
+        labname: o.labname,
+        price: Number(o.pricelab || 0),
+        finish: isFinished,
+        srvdate: o.srvdate && !o.srvdate.startsWith('0000') ? o.srvdate : '',
+        srvtime: o.srvtime ? intToTimeStr(o.srvtime) : '',
+        approve: o.approve || o.reportby || '',
+        requestBy: o.requestby || '',
+        comment: panelComment,
+        abnormalCount,
+        results,
+      });
+    }
+
+    const visits = Array.from(visitMap.values());
+    return {
+      hn,
+      months: monthsRaw,
+      totalOrders: orderRows.length,
+      totalVisits: visits.length,
+      visits,
     };
   });
 }

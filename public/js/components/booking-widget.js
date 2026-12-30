@@ -16,6 +16,7 @@ import { attachEnterFocus } from '../enter-focus.js';
 import { openA5PrintModal } from './a5-print.js';
 import { openDeleteOappModal } from './delete-oapp-modal.js';
 import { openRescheduleOappModal } from './reschedule-modal.js';
+import { openLabHistoryModal } from './lab-history-modal.js';
 import { getSavedClinic, saveSelectedClinic, openRequireClinicModal } from './clinic-picker-modal.js';
 import { attachThaiDatePickers } from './thai-datepicker.js';
 import { startGuidedTour, getBookingSteps } from './guided-tour.js';
@@ -521,13 +522,22 @@ export async function mountBookingWidget(container, options = {}) {
                 <h3 class="card-title" id="bw-sec3-title">เพิ่มนัด (F9) [LAB (7) / X-RAY (8)]</h3>
                 <div class="flex items-center gap-2" style="margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
                   <span class="text-sm text-muted" id="bw-sec3-sub"></span>
+                  <button id="bw-btn-lab-history" type="button" class="btn btn-sm btn-lab-history" title="ดูประวัติผลตรวจ LAB ย้อนหลังของผู้ป่วย (กดปุ่ม F1 หรือคลิก)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <path d="M8 13h2l1.5-3 2 6 1.5-3h1"></path>
+                    </svg>
+                    <span>ประวัติแลป</span>
+                    <kbd class="btn-lab-history-kbd">F1</kbd>
+                  </button>
                   <button id="bw-btn-lab-routine" type="button" class="btn btn-sm btn-lab-routine" title="เลือกรายการ LAB เป็นชุดจากตาราง Routine Lab (กดปุ่ม Insert หรือคลิก)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M9 3h6"></path>
                       <path d="M10 3v6.2a2 2 0 0 1-.4 1.2L5.2 16.5A2 2 0 0 0 6.8 19.7h10.4a2 2 0 0 0 1.6-3.2l-4.4-6.1a2 2 0 0 1-.4-1.2V3"></path>
                       <path d="M7.5 14h9"></path>
                     </svg>
-                    <span>inst Lab Routine</span>
+                    <span>Lab Routine</span>
                     <kbd class="btn-lab-routine-kbd">Ins</kbd>
                   </button>
                 </div>
@@ -1861,7 +1871,7 @@ export async function mountBookingWidget(container, options = {}) {
     elOtherDetail.disabled = locked;
     elOtherTime.disabled = locked;
     elDesc.disabled = locked;
-    const lockIds = ['#bw-btn-add-item', '#bw-btn-lab-routine', '#bw-btn-reset', '#bw-btn-save-print', '#bw-chk-print-after'];
+    const lockIds = ['#bw-btn-add-item', '#bw-btn-lab-history', '#bw-btn-lab-routine', '#bw-btn-reset', '#bw-btn-save-print', '#bw-chk-print-after'];
     for (const sel of lockIds) {
       const el = root.querySelector(sel);
       if (el) el.disabled = locked;
@@ -1880,7 +1890,54 @@ export async function mountBookingWidget(container, options = {}) {
   syncOrderFormLockState();
 
   root.querySelector('#bw-btn-add-item').onclick = addEntryToBasket;
+  root.querySelector('#bw-btn-lab-history').onclick = () => openPatientLabHistory();
   root.querySelector('#bw-btn-lab-routine').onclick = () => openLabRoutineModal();
+
+  function openPatientLabHistory() {
+    if (!state.patient?.hn) {
+      showToast('กรุณากรอกและค้นหา HN ผู้ป่วยก่อนดูประวัติแลป (F1)', 'warning');
+      if (!lockHn && elHn) {
+        elHn.focus();
+        elHn.select();
+      }
+      return;
+    }
+    const allowedTimes = (state.selectedSlot?.labTimeOptions && state.selectedSlot.labTimeOptions.length)
+      ? state.selectedSlot.labTimeOptions
+      : ALL_LAB_TIMES;
+    const autoRecTime = state.selectedSlot?.recommendedLabTime;
+    const defaultLabTime = (autoRecTime && allowedTimes.includes(autoRecTime))
+      ? autoRecTime
+      : ((state.entryLabTime && allowedTimes.includes(state.entryLabTime))
+          ? state.entryLabTime
+          : (allowedTimes[0] || '07:00'));
+
+    openLabHistoryModal({
+      patient: state.patient,
+      checkDuplicateLab: (labcode) => checkDuplicateOrder('LAB', { code: labcode, oappCln: `7${labcode}`.slice(0, 5) }),
+      onOrderLab: (item) => {
+        const dup = checkDuplicateOrder('LAB', item);
+        if (dup) {
+          showToast(dup, 'warning');
+          return false;
+        }
+        state.basketItems.push({
+          uid: Date.now() + Math.random(),
+          kind: 'LAB',
+          cln: SHORT_CLINIC_MAP['7'].cln,
+          code: item.code,
+          oappCln: item.oappCln,
+          name: item.name,
+          futime: defaultLabTime,
+          dscrptn: item.name.slice(0, 90),
+        });
+        rebuildAutoDesc();
+        renderBasketTable();
+        showToast(`เพิ่มรายการ LAB "${item.name}" ลงตะกร้านัดแล้ว`, 'success');
+        return true;
+      },
+    });
+  }
 
   function focusOtherClinicInput() {
     if (!state.patient?.hn) {
@@ -1928,7 +1985,7 @@ export async function mountBookingWidget(container, options = {}) {
     firstCard.focus();
   }
 
-  // Keyboard shortcuts: Insert -> Lab Routine modal, F9 -> focus #bw-other-cln-input, F10 -> save
+  // Keyboard shortcuts: F1 -> Lab History modal, Insert -> Lab Routine modal, F9 -> focus #bw-other-cln-input, F10 -> save
   const onWidgetInsertKey = (e) => {
     if (!root.isConnected) {
       document.removeEventListener('keydown', onWidgetInsertKey);
@@ -1936,7 +1993,10 @@ export async function mountBookingWidget(container, options = {}) {
     }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (document.querySelector('.modal-backdrop')) return;
-    if (e.key === 'Insert') {
+    if (e.key === 'F1') {
+      e.preventDefault();
+      openPatientLabHistory();
+    } else if (e.key === 'Insert') {
       e.preventDefault();
       openLabRoutineModal();
     } else if (e.key === 'F9') {
@@ -5089,6 +5149,7 @@ export async function mountBookingWidget(container, options = {}) {
                 <div class="guide-kbd-item"><kbd>←</kbd> <kbd>→</kbd><span>เลื่อนเลือกคลินิก / Slot (และย้อนกลับเมื่อช่องว่าง)</span></div>
                 <div class="guide-kbd-item"><kbd>↑</kbd> <kbd>↓</kbd><span>เลื่อนขึ้น-ลงระหว่างโซน และเลือกแถวในตารางรวม (มีลูกศร ▶)</span></div>
                 <div class="guide-kbd-item"><kbd>F9</kbd><span>ข้ามมาช่องเพิ่มนัด LAB (7) / X-RAY (8) ทันที</span></div>
+                <div class="guide-kbd-item"><kbd>F1</kbd><span>เปิดหน้าต่างดูประวัติผล LAB ย้อนหลังของผู้ป่วย</span></div>
                 <div class="guide-kbd-item"><kbd>Ins</kbd><span>เปิดหน้าต่างเลือกชุด Lab Routine</span></div>
                 <div class="guide-kbd-item"><kbd>Del</kbd><span>ลบแถวที่เลือกอยู่ในตารางรายการนัดรวม</span></div>
                 <div class="guide-kbd-item"><kbd>F10</kbd> → <kbd>Enter</kbd><span>เปิดหน้าต่างยืนยันบันทึก และกด Enter เพื่อยืนยันทันที</span></div>
