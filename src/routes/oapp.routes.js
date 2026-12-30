@@ -2127,7 +2127,7 @@ export default async function oappRoutes(fastify) {
       return reply.code(400).send({ error: 'กรุณาระบุ HN ผู้ป่วย' });
     }
 
-    const monthsRaw = String(request.query?.months || '12').trim().toLowerCase();
+    const monthsRaw = String(request.query?.months || 'all').trim().toLowerCase();
     const months = monthsRaw === 'all' ? 0 : Math.min(120, Math.max(1, Number(monthsRaw) || 12));
     const limit = Math.min(600, Math.max(20, Number(request.query?.limit || 300)));
 

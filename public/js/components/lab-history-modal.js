@@ -26,7 +26,7 @@ export async function openLabHistoryModal({
   }
 
   const hn = Number(patient.hn);
-  let activeMonths = '12';
+  let activeMonths = 'all';
   let activeView = 'visits'; // 'visits' | 'compare'
   let searchTerm = '';
   let onlyFinished = false;
@@ -85,9 +85,9 @@ export async function openLabHistoryModal({
           <span class="lhm-range-lbl">ย้อนหลัง:</span>
           <div class="pill-group" id="lhm-range-pills">
             <button type="button" class="choice-pill" data-lhm-months="6">6 เดือน</button>
-            <button type="button" class="choice-pill active" data-lhm-months="12">1 ปี</button>
+            <button type="button" class="choice-pill" data-lhm-months="12">1 ปี</button>
             <button type="button" class="choice-pill" data-lhm-months="24">2 ปี</button>
-            <button type="button" class="choice-pill" data-lhm-months="all">ทั้งหมด</button>
+            <button type="button" class="choice-pill active" data-lhm-months="all">ทั้งหมด</button>
           </div>
         </div>
         <div class="lhm-filter-chks">
@@ -625,5 +625,5 @@ export async function openLabHistoryModal({
   document.addEventListener('keydown', onModalKeydown, true);
   setTimeout(() => elSearch.focus(), 20);
 
-  await loadData('12');
+  await loadData('all');
 }
