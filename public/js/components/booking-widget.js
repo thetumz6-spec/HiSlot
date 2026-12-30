@@ -519,7 +519,7 @@ export async function mountBookingWidget(container, options = {}) {
                 <button type="button" id="bw-btn-focus-hn" class="btn btn-primary btn-sm" style="margin-top:0.2rem;">ไปที่ช่องกรอก HN</button>
               </div>
               <div class="card-header cockpit-card-head">
-                <h3 class="card-title" id="bw-sec3-title">เพิ่มนัด (F9) [LAB (7) / X-RAY (8)]</h3>
+                <h3 class="card-title" id="bw-sec3-title">เพิ่มนัด (F9)</h3>
                 <div class="flex items-center gap-2" style="margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
                   <span class="text-sm text-muted" id="bw-sec3-sub"></span>
                   <button id="bw-btn-lab-history" type="button" class="btn btn-sm btn-lab-history" title="ดูประวัติผลตรวจ LAB ย้อนหลังของผู้ป่วย (กดปุ่ม F1 หรือคลิก)">
@@ -1144,12 +1144,12 @@ export async function mountBookingWidget(container, options = {}) {
     const subEl = root.querySelector('#bw-sec3-sub');
     const lblEl = root.querySelector('#bw-other-cln-label');
     if (allowed) {
-      titleEl.textContent = 'เพิ่มนัด (F9) [คลินิกอื่น / 0=อื่นๆ / LAB (7) / X-RAY (8) / หัตถการ (2)]';
+      titleEl.textContent = 'เพิ่มนัด (F9)';
       subEl.innerHTML = 'พิมพ์รหัสย่อ <strong>0-9</strong> หรือรหัสเต็ม <strong>5 หลัก</strong> (กด <strong>Enter</strong> เพื่อเปิดรายการหรือเลือกทันที)';
       lblEl.textContent = 'รหัสคลินิก (0=อื่นๆ, 1-9, 7=LAB, 8=XRAY, หรือ 5 หลัก)';
       elOtherCln.placeholder = 'พิมพ์ 0, 7, 8, 9, E0100 หรือกด Enter...';
     } else {
-      titleEl.textContent = 'เพิ่มนัด (F9) [0=อื่นๆ / LAB (7) / X-RAY (8)]';
+      titleEl.textContent = 'เพิ่มนัด (F9)';
       subEl.innerHTML = '';
       lblEl.textContent = 'ประเภทตรวจ (0 = อื่นๆ, 7 = LAB, 8 = X-RAY)';
       elOtherCln.placeholder = 'พิมพ์ 0 (อื่นๆ), 7 (LAB) หรือ 8 (X-RAY) หรือกด Enter...';
