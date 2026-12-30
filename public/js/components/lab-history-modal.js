@@ -29,7 +29,7 @@ export async function openLabHistoryModal({
   let activeMonths = 'all';
   let activeView = 'visits'; // 'visits' | 'compare'
   let searchTerm = '';
-  let onlyFinished = false;
+  let onlyFinished = true;
   let onlyAbnormal = false;
   let activeVisitIdx = 0;
   let loading = true;
@@ -92,7 +92,7 @@ export async function openLabHistoryModal({
         </div>
         <div class="lhm-filter-chks">
           <label class="lhm-chk-opt">
-            <input type="checkbox" id="lhm-only-finished">
+            <input type="checkbox" id="lhm-only-finished" checked>
             <span>เฉพาะออกผลแล้ว</span>
           </label>
           <label class="lhm-chk-opt lhm-chk-abnormal">
