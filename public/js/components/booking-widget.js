@@ -545,7 +545,7 @@ export async function mountBookingWidget(container, options = {}) {
               <div class="cockpit-order-entry">
                 <div class="grid grid-2" style="gap:0.45rem; align-items:end;">
                   <div class="form-group search-wrap">
-                    <label class="form-label" id="bw-other-cln-label">ประเภทตรวจ (7=LAB, 8=X-RAY)</label>
+                    <label class="form-label" id="bw-other-cln-label">(0 = อื่นๆ, 7 = LAB, 8 = X-RAY)</label>
                     <div class="input-clear-wrap">
                       <input id="bw-other-cln-input" class="form-control" placeholder="พิมพ์ 7 หรือ 8 + Enter... (F9)" title="กด F9 เพื่อมาที่ช่องนี้ได้ทันที" autocomplete="off" data-enter-ignore="1">
                       <button type="button" id="bw-other-cln-clear" class="input-clear-btn hidden" tabindex="-1" title="ล้างค่า" aria-label="ล้างค่า">&times;</button>
@@ -1151,7 +1151,7 @@ export async function mountBookingWidget(container, options = {}) {
     } else {
       titleEl.textContent = 'เพิ่มนัด (F9)';
       subEl.innerHTML = '';
-      lblEl.textContent = 'ประเภทตรวจ (0 = อื่นๆ, 7 = LAB, 8 = X-RAY)';
+      lblEl.textContent = '(0 = อื่นๆ, 7 = LAB, 8 = X-RAY)';
       elOtherCln.placeholder = 'พิมพ์ 0 (อื่นๆ), 7 (LAB) หรือ 8 (X-RAY) หรือกด Enter...';
     }
   }
