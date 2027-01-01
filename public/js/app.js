@@ -1,4 +1,4 @@
-import { api, initFontScale, applyFontScale, showToast } from './api.js';
+import { api, initFontScale, applyFontScale, initTheme, bindThemeSelectors, showToast } from './api.js';
 import { renderDashboardView } from './views/dashboard.js';
 import { mountBookingWidget } from './components/booking-widget.js';
 import { renderSlotSetupView } from './views/slot-setup.js';
@@ -14,7 +14,14 @@ const VIEW_TITLES = {
   dashboard: 'Dashboard รายการ Slot ผู้ป่วย (นัดต่อเนื่อง)',
   booking: 'แบบฟอร์มจัดการนัดแบบ Slot Time',
   'slot-setup': 'จัดการตาราง Slot รายคลินิก (hi.slot_setup)',
-  settings: 'ตั้งค่าระบบ / การแสดงผล / เชื่อมต่อ HIS',
+  settings: 'ตั้งค่าระบบ / ธีม / การแสดงผล / เชื่อมต่อ HIS',
+};
+
+const VIEW_KICKERS = {
+  dashboard: 'APPOINTMENT DASHBOARD',
+  booking: 'SLOT BOOKING',
+  'slot-setup': 'SLOT SCHEDULE SETUP',
+  settings: 'SYSTEM SETTINGS',
 };
 
 function isSuperAdminUser(user) {
@@ -52,9 +59,11 @@ async function navigate(viewName) {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
   const titleText = viewName === 'settings' && !isSuperAdminUser(currentUser)
-    ? 'ตั้งค่าระบบ / การแสดงผล'
+    ? 'ตั้งค่าระบบ / ธีม / การแสดงผล'
     : (VIEW_TITLES[viewName] || viewName);
   document.getElementById('topbar-title').textContent = titleText;
+  const kickerEl = document.getElementById('topbar-kicker');
+  if (kickerEl) kickerEl.textContent = VIEW_KICKERS[viewName] || String(viewName).toUpperCase();
 
   const container = document.getElementById('view-container');
   container.innerHTML = '<div class="text-muted">กำลังโหลดข้อมูล...</div>';
@@ -88,7 +97,9 @@ async function navigate(viewName) {
 }
 
 async function boot() {
+  initTheme();
   initFontScale();
+  bindThemeSelectors(document, { toastOnChange: true });
 
   // Collapsible Sidebar (default: collapsed)
   const appShell = document.getElementById('app-shell');

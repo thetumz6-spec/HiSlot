@@ -1,4 +1,4 @@
-import { api, applyFontScale, escapeHtml, showToast, formatThaiDate } from '../api.js';
+import { api, applyFontScale, applyTheme, getTheme, UI_THEMES, escapeHtml, showToast, formatThaiDate } from '../api.js';
 import { attachEnterFocus, isEnterFocusEnabled, setEnterFocusEnabled } from '../enter-focus.js';
 import { attachThaiDatePickers } from '../components/thai-datepicker.js';
 
@@ -17,14 +17,64 @@ export async function renderSettingsView(container, appCtx) {
   container.innerHTML = `
     <div id="set-root">
       <div class="tabs">
-        <button class="tab-btn active" data-tab="display">การแสดงผล &amp; ขนาดตัวอักษร (%)</button>
+        <button class="tab-btn active" data-tab="display">ธีม, การแสดงผล &amp; ขนาดตัวอักษร (%)</button>
         <button class="tab-btn" data-tab="clinics">จัดการคลินิก &amp; นโยบาย (Admin เท่านั้น)</button>
         ${isSuperAdmin ? '<button class="tab-btn" data-tab="his">ตั้งค่าเชื่อมต่อ HIS / ทดสอบ / ดึงข้อมูล</button>' : ''}
         <button class="tab-btn" data-tab="logs">ประวัติการทำงาน (Audit Log)</button>
       </div>
 
-      <!-- Tab 1: Display & Font Scale -->
+      <!-- Tab 1: Theme, Display & Font Scale -->
       <div id="tab-display">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">ธีมการแสดงผลหน้าจอ (UI Theme)</h3>
+            <span class="tag-pill tag-sky">บันทึกอัตโนมัติ</span>
+          </div>
+          <div class="card-body">
+            <p class="text-muted text-sm mb-3">เลือกรูปแบบธีมที่เหมาะกับสภาพแสงและลักษณะการทำงานของคุณ (สามารถสลับได้ทันทีจากแถบด้านบนเช่นกัน):</p>
+            <div class="grid grid-3" id="set-theme-cards">
+              ${UI_THEMES.map(theme => `
+                <button type="button" class="theme-option-card" data-set-theme="${escapeHtml(theme.id)}">
+                  <div class="theme-preview theme-preview--${escapeHtml(theme.id)}" aria-hidden="true">
+                    <div class="tp-sidebar">
+                      <span class="tp-logo"></span>
+                      <span class="tp-nav active"></span>
+                      <span class="tp-nav"></span>
+                      <span class="tp-nav"></span>
+                    </div>
+                    <div class="tp-main">
+                      <div class="tp-topbar">
+                        <span class="tp-title"></span>
+                        <span class="tp-pill"></span>
+                      </div>
+                      <div class="tp-hero"></div>
+                      <div class="tp-body">
+                        <div class="tp-col-left">
+                          <span class="tp-card"></span>
+                          <span class="tp-card"></span>
+                        </div>
+                        <div class="tp-col-right">
+                          <span class="tp-row head"></span>
+                          <span class="tp-row"></span>
+                          <span class="tp-row"></span>
+                          <span class="tp-row"></span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="theme-option-meta">
+                    <div class="theme-option-head">
+                      <strong class="theme-option-name">${escapeHtml(theme.name)}</strong>
+                      <span class="tag-pill ${theme.id === 'default' ? 'tag-sky' : theme.id === 'modern' ? 'tag-emerald' : 'tag-slate'}">${escapeHtml(theme.badge)}</span>
+                    </div>
+                    <p class="theme-option-desc">${escapeHtml(theme.description)}</p>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">การแสดงผลขนาดตัวอักษร (Font Scale)</h3>
@@ -367,6 +417,25 @@ export async function renderSettingsView(container, appCtx) {
       if (activeTab === 'logs') loadAuditLogs();
     };
   });
+
+  // Theme cards
+  function refreshThemeCards() {
+    const curTheme = getTheme();
+    container.querySelectorAll('[data-set-theme]').forEach(card => {
+      const isSelected = card.dataset.setTheme === curTheme;
+      card.classList.toggle('selected', isSelected);
+      card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
+  }
+  container.querySelectorAll('[data-set-theme]').forEach(card => {
+    card.onclick = () => {
+      const next = applyTheme(card.dataset.setTheme);
+      refreshThemeCards();
+      const meta = UI_THEMES.find(t => t.id === next);
+      showToast(`เปลี่ยนธีมเป็น ${meta ? meta.name : next} แล้ว`, 'success');
+    };
+  });
+  refreshThemeCards();
 
   // Font Scale cards
   function refreshFontCards() {

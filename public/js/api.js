@@ -124,15 +124,91 @@ export function applyFontScale(scale) {
   const valid = ['100', '125', '150', '200'];
   const val = valid.includes(String(scale)) ? String(scale) : '100';
   document.documentElement.setAttribute('data-font-scale', val);
-  localStorage.setItem('hislot_font_scale', val);
+  try { localStorage.setItem('hislot_font_scale', val); } catch {}
   document.querySelectorAll('.font-scale-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.scale === val);
   });
 }
 
 export function initFontScale() {
-  const saved = localStorage.getItem('hislot_font_scale') || '100';
+  let saved = '100';
+  try { saved = localStorage.getItem('hislot_font_scale') || '100'; } catch {}
   applyFontScale(saved);
+}
+
+export const UI_THEMES = [
+  {
+    id: 'default',
+    name: 'Default Theme',
+    shortLabel: 'Default Theme',
+    badge: 'ธีมปัจจุบัน',
+    description: 'ธีมดั้งเดิมของ HiSlot แถบเมนูสีกรมท่าเข้ม เน้นสีฟ้าสดใส คมชัดระดับ Enterprise',
+  },
+  {
+    id: 'modern',
+    name: 'Modern',
+    shortLabel: 'Modern',
+    badge: 'QC Modern',
+    description: 'โทนสว่างคลินิกมาตรฐานสากล (WCAG AA) สะอาดตา แถบเมนูสีขาว ลดความล้าสายตา',
+  },
+  {
+    id: 'legacy',
+    name: 'Legacy',
+    shortLabel: 'Legacy',
+    badge: 'QC Legacy',
+    description: 'สไตล์เดสก์ท็อปโรงพยาบาลคลาสสิก โทนฟ้าเงิน ขอบตารางคมชัด เหมาะกับงานข้อมูลหนาแน่น',
+  },
+];
+
+const VALID_THEME_IDS = new Set(UI_THEMES.map(t => t.id));
+const THEME_STORAGE_KEY = 'hislot_ui_theme';
+
+export function getTheme() {
+  let saved = 'default';
+  try { saved = localStorage.getItem(THEME_STORAGE_KEY) || 'default'; } catch {}
+  return VALID_THEME_IDS.has(saved) ? saved : 'default';
+}
+
+export function applyTheme(theme, { notifyResize = true } = {}) {
+  const val = VALID_THEME_IDS.has(String(theme)) ? String(theme) : 'default';
+  document.documentElement.setAttribute('data-theme', val);
+  if (document.body) {
+    document.body.classList.remove('theme-default', 'theme-modern', 'theme-legacy');
+    document.body.classList.add(`theme-${val}`);
+  }
+  try { localStorage.setItem(THEME_STORAGE_KEY, val); } catch {}
+  document.querySelectorAll('[data-theme-select]').forEach(sel => {
+    if (sel.value !== val) sel.value = val;
+  });
+  document.querySelectorAll('[data-set-theme]').forEach(card => {
+    card.classList.toggle('selected', card.dataset.setTheme === val);
+  });
+  if (notifyResize) {
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent('hislot:theme-changed', { detail: { theme: val } }));
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+  return val;
+}
+
+export function initTheme() {
+  return applyTheme(getTheme(), { notifyResize: false });
+}
+
+export function bindThemeSelectors(root = document, { toastOnChange = true } = {}) {
+  root.querySelectorAll('[data-theme-select]').forEach(sel => {
+    if (sel.dataset.themeBound) return;
+    sel.dataset.themeBound = '1';
+    sel.value = getTheme();
+    sel.addEventListener('change', () => {
+      const next = applyTheme(sel.value);
+      if (toastOnChange) {
+        const meta = UI_THEMES.find(t => t.id === next);
+        showToast(`เปลี่ยนธีมเป็น ${meta ? meta.name : next} แล้ว`, 'info', 2000);
+      }
+    });
+  });
 }
 
 export function encodeClinicPreview(cln) {
