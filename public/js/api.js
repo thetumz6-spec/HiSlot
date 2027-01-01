@@ -825,3 +825,127 @@ function initGlobalTableUX() {
 }
 
 initGlobalTableUX();
+
+/**
+ * Enable click-and-hold mouse drag scrolling on a scrollable container
+ * without interfering with normal clicks or text inputs.
+ * @param {HTMLElement | null} el
+ * @param {{ axis?: 'x' | 'y' | 'both', threshold?: number, wheelHorizontal?: boolean }} [options]
+ */
+export function attachDragScroll(el, options = {}) {
+  if (!el || el.dataset.dragScrollBound === '1') return;
+  el.dataset.dragScrollBound = '1';
+
+  const axis = options.axis || 'both';
+  const threshold = Number.isFinite(options.threshold) ? options.threshold : 6;
+  const wheelHorizontal = Boolean(options.wheelHorizontal);
+
+  el.classList.add('drag-scroll-ready');
+
+  let isDown = false;
+  let didDrag = false;
+  let startX = 0;
+  let startY = 0;
+  let startScrollLeft = 0;
+  let startScrollTop = 0;
+
+  const isIgnoredTarget = (target) => {
+    if (!target || !(target instanceof Element)) return false;
+    return Boolean(target.closest('input, textarea, select, option, [contenteditable="true"], [data-no-drag-scroll]'));
+  };
+
+  const canScrollAxis = () => {
+    const canX = (axis === 'x' || axis === 'both') && el.scrollWidth > el.clientWidth + 1;
+    const canY = (axis === 'y' || axis === 'both') && el.scrollHeight > el.clientHeight + 1;
+    return { canX, canY };
+  };
+
+  el.addEventListener('dragstart', (e) => {
+    e.preventDefault();
+  });
+
+  if (wheelHorizontal && (axis === 'x' || axis === 'both')) {
+    el.addEventListener('wheel', (e) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && !e.ctrlKey) {
+        el.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    }, { passive: false });
+  }
+
+  el.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (isIgnoredTarget(e.target)) return;
+    const { canX, canY } = canScrollAxis();
+    if (!canX && !canY) return;
+
+    isDown = true;
+    didDrag = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    startScrollLeft = el.scrollLeft;
+    startScrollTop = el.scrollTop;
+  });
+
+  const onMouseMove = (e) => {
+    if (!isDown) return;
+    if (!el.isConnected) {
+      cleanup();
+      return;
+    }
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    if (!didDrag) {
+      const movedX = (axis === 'x' || axis === 'both') && Math.abs(dx) >= threshold;
+      const movedY = (axis === 'y' || axis === 'both') && Math.abs(dy) >= threshold;
+      if (!movedX && !movedY) return;
+      didDrag = true;
+      el.classList.add('is-dragging');
+      document.body.classList.add('drag-scroll-active');
+    }
+
+    e.preventDefault();
+    if (axis === 'x' || axis === 'both') {
+      el.scrollLeft = startScrollLeft - dx;
+    }
+    if (axis === 'y' || axis === 'both') {
+      el.scrollTop = startScrollTop - dy;
+    }
+  };
+
+  const suppressNextClick = (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+
+  const onMouseUp = () => {
+    if (!isDown) return;
+    isDown = false;
+    el.classList.remove('is-dragging');
+    document.body.classList.remove('drag-scroll-active');
+
+    if (didDrag) {
+      didDrag = false;
+      el.addEventListener('click', suppressNextClick, true);
+      setTimeout(() => {
+        el.removeEventListener('click', suppressNextClick, true);
+      }, 0);
+    }
+  };
+
+  const cleanup = () => {
+    isDown = false;
+    didDrag = false;
+    el.classList.remove('is-dragging');
+    document.body.classList.remove('drag-scroll-active');
+    window.removeEventListener('mousemove', onMouseMove);
+    window.removeEventListener('mouseup', onMouseUp);
+    window.removeEventListener('blur', onMouseUp);
+  };
+
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('blur', onMouseUp);
+}

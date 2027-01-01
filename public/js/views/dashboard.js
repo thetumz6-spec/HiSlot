@@ -1,4 +1,4 @@
-import { api, formatThaiDate, getDayShort, escapeHtml, showToast, getAppointmentRowClass, renderSlotBlocksHtml, renderSlotLegendHtml } from '../api.js';
+import { api, formatThaiDate, getDayShort, escapeHtml, showToast, getAppointmentRowClass, renderSlotBlocksHtml, renderSlotLegendHtml, attachDragScroll } from '../api.js';
 import { openA5PrintModal } from '../components/a5-print.js';
 import { openDeleteOappModal } from '../components/delete-oapp-modal.js';
 import { getSavedClinic, saveSelectedClinic, openRequireClinicModal } from '../components/clinic-picker-modal.js';
@@ -100,6 +100,8 @@ export async function renderDashboardView(container, appCtx) {
   `;
 
   attachThaiDatePickers(container);
+  attachDragScroll(container.querySelector('#dash-workdays'), { axis: 'x', wheelHorizontal: true });
+  attachDragScroll(container.querySelector('.dash-slot-scroll'), { axis: 'y' });
   const elDate = container.querySelector('#dash-date');
   const elCln = container.querySelector('#dash-cln');
   const elMode = container.querySelector('#dash-mode');

@@ -31,7 +31,7 @@ export async function renderSettingsView(container, appCtx) {
             <span class="tag-pill tag-sky">บันทึกอัตโนมัติ</span>
           </div>
           <div class="card-body">
-            <p class="text-muted text-sm mb-3">เลือกรูปแบบธีมที่เหมาะกับสภาพแสงและลักษณะการทำงานของคุณ (สามารถสลับได้ทันทีจากแถบด้านบนเช่นกัน):</p>
+            <p class="text-muted text-sm mb-3">เลือกรูปแบบธีมที่เหมาะกับสภาพแสงและลักษณะการทำงานของคุณ:</p>
             <div class="grid grid-3" id="set-theme-cards">
               ${UI_THEMES.map(theme => `
                 <button type="button" class="theme-option-card" data-set-theme="${escapeHtml(theme.id)}">

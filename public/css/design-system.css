@@ -6992,6 +6992,19 @@ body.theme-legacy .tabulator .tabulator-row.tabulator-selected {
   font-weight: 600;
 }
 
+/* Click-and-Hold Drag-to-Scroll UX */
+.drag-scroll-ready {
+  cursor: grab;
+}
+.drag-scroll-ready.is-dragging,
+body.drag-scroll-active,
+body.drag-scroll-active * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+
 
 
 

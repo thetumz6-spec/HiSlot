@@ -11,6 +11,7 @@ import {
   THAI_MONTHS_SHORT,
   renderSlotBlocksHtml,
   renderSlotLegendHtml,
+  attachDragScroll,
 } from '../api.js';
 import { attachEnterFocus } from '../enter-focus.js';
 import { openA5PrintModal } from './a5-print.js';
@@ -631,6 +632,8 @@ export async function mountBookingWidget(container, options = {}) {
   attachEnterFocus(root);
   attach24hTimeInputs(root);
   attachThaiDatePickers(root);
+  attachDragScroll(root.querySelector('#cal12-months'), { axis: 'y' });
+  attachDragScroll(root.querySelector('#bw-slot-grid'), { axis: 'both' });
 
   const elHn = root.querySelector('#bw-hn');
   const elVn = root.querySelector('#bw-vn');
