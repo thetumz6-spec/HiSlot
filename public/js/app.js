@@ -182,7 +182,7 @@ async function boot() {
   }).catch(() => {});
 
   // Navigation clicks
-  document.querySelectorAll('.nav-item').forEach(btn => {
+  document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
     btn.onclick = () => navigate(btn.dataset.view);
   });
 

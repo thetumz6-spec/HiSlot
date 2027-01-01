@@ -5083,6 +5083,7 @@ export async function mountBookingWidget(container, options = {}) {
           </div>
           <div class="flex items-center gap-2">
             <button type="button" class="btn btn-sm" id="sg-start-tour" style="background:#0284c7; color:#fff; border:1px solid #38bdf8; font-weight:700;">🧭 พาทัวร์หน้านี้</button>
+            <a href="https://www.youtube.com/watch?v=xIT37QfzXKE" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="background:#dc2626; color:#fff; border:1px solid #f87171; text-decoration:none; font-weight:700;" title="วีดีโอสอนใช้งาน HiSlot ระบบนัดผู้ป่วยตามช่วงเวลา (ฉบับเจ้าหน้าที่)">▶ วีดีโอสอนใช้งานระบบ</a>
             <a href="/docs/hislot-user-manual-slides.html" target="_blank" rel="noopener" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3); text-decoration:none;">เปิดสไลด์คู่มือ</a>
             <a href="/docs/hislot-user-manual-slides.pdf" download="HiSlot-User-Manual-Slides.pdf" class="btn btn-sm" style="background:#16a34a; color:#fff; border:1px solid #22c55e; text-decoration:none; font-weight:700;">⬇ ดาวน์โหลด PDF</a>
             <button type="button" class="btn btn-sm" id="sg-close" style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.3);">ปิด</button>
