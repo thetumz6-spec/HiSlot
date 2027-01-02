@@ -14,7 +14,6 @@ import slotsRoutes from './routes/slots.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import oappRoutes from './routes/oapp.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
-import serviceReportRoutes from './routes/service-report.routes.js';
 
 const fastify = Fastify({
   trustProxy: config.trustProxy,
@@ -55,7 +54,6 @@ await fastify.register(slotsRoutes);
 await fastify.register(dashboardRoutes);
 await fastify.register(oappRoutes);
 await fastify.register(settingsRoutes);
-await fastify.register(serviceReportRoutes);
 
 // Page routes
 fastify.get('/login', async (request, reply) => {
