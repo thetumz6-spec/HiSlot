@@ -3,6 +3,7 @@ import { renderDashboardView } from './views/dashboard.js';
 import { mountBookingWidget } from './components/booking-widget.js';
 import { renderSlotSetupView } from './views/slot-setup.js';
 import { renderSettingsView } from './views/settings.js';
+import { renderServiceReportView } from './views/service-report.js';
 import { openExecutiveReportModal } from './components/executive-report-modal.js';
 import { openTourLauncher } from './components/guided-tour.js';
 
@@ -14,6 +15,7 @@ const VIEW_TITLES = {
   dashboard: 'Dashboard รายการ Slot ผู้ป่วย (นัดต่อเนื่อง)',
   booking: 'แบบฟอร์มจัดการนัดแบบ Slot Time',
   'slot-setup': 'จัดการตาราง Slot รายคลินิก (hi.slot_setup)',
+  'service-report': 'รายงานการรับบริการ & วิเคราะห์ภาระงานหน้างาน (Admin)',
   settings: 'ตั้งค่าระบบ / ธีม / การแสดงผล / เชื่อมต่อ HIS',
 };
 
@@ -21,6 +23,7 @@ const VIEW_KICKERS = {
   dashboard: 'APPOINTMENT DASHBOARD',
   booking: 'SLOT BOOKING',
   'slot-setup': 'SLOT SCHEDULE SETUP',
+  'service-report': 'ADMIN SERVICE ANALYTICS',
   settings: 'SYSTEM SETTINGS',
 };
 
@@ -39,6 +42,10 @@ function updateUserUi() {
   document.getElementById('sb-user-role').innerHTML =
     `dct: ${currentUser.dct}${currentUser.isAdmin ? ' • <span style="color:#38bdf8;font-weight:700;">ADMIN</span>' : ''}`;
   const settingsNavBtn = document.querySelector('.nav-item[data-view="settings"]');
+  const serviceReportNavBtn = document.getElementById('nav-service-report');
+  if (serviceReportNavBtn) {
+    serviceReportNavBtn.classList.toggle('hidden', !currentUser.isAdmin);
+  }
   const settingsNavLabel = settingsNavBtn?.querySelector('span');
   const settingsText = isSuperAdminUser(currentUser) ? 'ตั้งค่าระบบ / HIS' : 'ตั้งค่าระบบ';
   if (settingsNavLabel) {
@@ -88,6 +95,8 @@ async function navigate(viewName) {
       });
     } else if (viewName === 'slot-setup') {
       await renderSlotSetupView(container, appCtx);
+    } else if (viewName === 'service-report') {
+      await renderServiceReportView(container, appCtx);
     } else if (viewName === 'settings') {
       await renderSettingsView(container, appCtx);
     }
